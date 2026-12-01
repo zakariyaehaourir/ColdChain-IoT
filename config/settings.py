@@ -23,12 +23,12 @@ environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-_lja)(1%enk2_1duqs*cl8!cwgbh4-vv0)sa+*(%xjsyzco*9q"
+SECRET_KEY = env('SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "192.168.1.109" , "192.168.43.23"]
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 
 # Application definition
@@ -52,6 +52,9 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+CSRF_TRUSTED_ORIGINS = [
+    "https://Zakariyae.pythonanywhere.com",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -144,6 +147,9 @@ DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL')
 TELEGRAM_BOT_TOKEN = env('TELEGRAM_BOT_TOKEN')
 TELEGRAM_CHAT_ID = env.int('TELEGRAM_CHAT_ID')
 CRITICAL_TEMPERATURE_THRESHOLD:float=env.float('CRITICAL_TEMPERATURE_THRESHOLD')
+MQTT_BROKER_HOST = env("MQTT_BROKER_HOST", default="localhost")
+MQTT_BROKER_PORT = env.int("MQTT_BROKER_PORT", default=1883)
+MQTT_TOPIC = env("MQTT_TOPIC", default="coldchain/sensors")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -163,5 +169,10 @@ LOGGING = {
                     "level": "DEBUG",
                     "propagate": False,
                 },
+        "core.commands.run_mqtt": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
     },
 }
