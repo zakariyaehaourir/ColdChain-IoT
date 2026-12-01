@@ -28,7 +28,7 @@ SECRET_KEY = "django-insecure-_lja)(1%enk2_1duqs*cl8!cwgbh4-vv0)sa+*(%xjsyzco*9q
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "192.168.1.109" , "192.168.43.23"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "192.168.1.109" , "192.168.43.23" , "Zakariyae.pythonanywhere.com"]
 
 
 # Application definition
@@ -52,6 +52,9 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+CSRF_TRUSTED_ORIGINS = [
+    "https://Zakariyae.pythonanywhere.com",
 ]
 
 ROOT_URLCONF = "config.urls"
