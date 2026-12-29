@@ -53,4 +53,8 @@ class TelegramChannel(NotificationChannel):
             lines.append(f"Destinataire : {escape(request.recipient_name)}")
         if request.message:
             lines.append(escape(request.message))
+        if request.ack_url:
+            lines.append(
+                f'<a href="{escape(request.ack_url)}">Je prends en charge</a>'
+            )
         return "\n".join(lines)

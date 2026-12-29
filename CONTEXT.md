@@ -51,6 +51,8 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 | --- | --- | --- |
 | GET | `/` | Vue test JSON (`test_json_view`) |
 | POST | `/api/measurements/` | Ingestion nœud (CC-04) : en-tête `X-Device-Key`, payload JSON `device_id`, `temperature`/`humidity` (ou `temp`/`hum`), `sensor_ok`, `firmware`. Réponses 201 / 400 / 401 / 404. Déclenche l'évaluation d'incident (CC-05) |
+| POST | `/incidents/<int:pk>/ack/` | Acquittement (CC-09) : session authentifiée requise, membre de la chaîne ou admin ; idempotent (premier acquittement conservé). JSON si `Accept: application/json` / `X-Requested-With`, sinon redirection `next` sûr ou `/app/` |
+| GET/POST | `/ack/<token>/` | Page mobile d'acquittement (CC-09) via lien signé, limité au destinataire du token, bouton « Je prends en charge » ; usage unique (premier ack conservé, page « déjà pris en charge » ensuite) ; 400 si lien invalide/expiré, 403 si non autorisé |
 | GET | `/app/` | Tableau de bord : dernier relevé unique + âge de la mesure |
 | GET | `/history/` | Historique : toutes les mesures, recherche côté client |
 | GET | `/admin/` | Admin Django |
@@ -81,17 +83,23 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - `EscalationService` (`core/services/escalation/service.py`) : `process_due(now) -> EscalationSummary(at, incidents_processed, reminders, thresholds, notifications_enqueued)` ; parcourt les incidents actifs (`ended_at__isnull=True`), enfile via `NotificationDispatcher.enqueue_for_recipients` une ligne par opérateur de la chaîne (`EscalationChain` du frigo) et par canal, incrémente `current_level`, avance `next_alert_at`, écrit `IncidentEvent` (`ESCALATED`, `THRESHOLD_5H/8H/10H`) et `EventLog` (`incident_escalated`, `incident_threshold_reached`). `counts_by_operator(incident)` agrège les tours d'alerte par opérateur/niveau (N1×3, N2×2, N3×1).
 - `IncidentAcknowledgementService` / `acknowledge_incident(incident, user, now=None)` (`core/services/escalation/ack.py`) : autorise un membre de la chaîne du frigo ou un admin (`Profile.Role.ADMIN`/superuser), sinon `AckNotAllowedError` (`core/Exceptions/escalation_exceptions.py`). Premier acquittement seulement (`acked_by`/`acked_at`), crée `IncidentEvent` `ACK` et `EventLog` `incident_acked`. **L'acquittement n'arrête ni les relances ni l'escalade** (aucun changement de `next_alert_at`/`current_level`).
 
+### Acquittement web/mobile (CC-09)
+- `AckLinkService` (`core/services/ack_links.py`) : `make_token(incident, user=None, now=None)` signe (`django.core.signing`, sel `coldchain.incident-ack`, payload `{i, u, ts}`) ; `parse_token(token, now=None) -> AckToken(incident_id, user_id)` vérifie signature et âge (`ACK_LINK_MAX_AGE_SECONDS`, défaut 7 jours) sinon `InvalidAckTokenError` ; `build_path` / `build_url` (base `APP_BASE_URL`, défaut `http://localhost:8000`). Jeton lié au destinataire, usage unique de fait : une fois `acked_at` posé, le lien n'affiche plus que le reçu.
+- `POST /incidents/<int:pk>/ack/` (`incident_ack_view`) : session requise (403 anonyme), permissions portées par `IncidentAcknowledgementService` (403 `AckNotAllowedError`), idempotent (`already_acknowledged`), JSON ou redirection.
+- Page mobile `GET/POST /ack/<token>/` (`incident_ack_link_view`) sur `incident_ack_link.html` : résumé frigo/incident, bouton POST « Je prends en charge » avec CSRF, acquittement au nom du destinataire du jeton (sans login, ou utilisateur connecté si jeton sans destinataire), affichage « déjà pris en charge » ensuite ; 400 lien invalide/expiré, 403 hors chaîne.
+- `NotificationRequest.ack_url` (CC-09) : `NotificationDispatcher.build_request` génère le lien signé par destinataire ; `EmailChannel` l'affiche dans le bouton du template et `TelegramChannel` l'ajoute en lien HTML.
+
 ### Worker d'alertes (CC-06/CC-07/CC-08)
 - `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened, escalation_cycles, thresholds_triggered, notifications_enqueued, notifications_processed, notifications_sent, notifications_failed)` ; ordre du tick : `IncidentService.detect_offline` → `EscalationService.process_due` → `NotificationDispatcher.dispatch_pending`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
 - Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick (incidents hors ligne, cycles d'escalade, seuils, notifications enfilées/envoyées/échouées).
 - Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
 
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), pages legacy. 150 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), pages legacy. 171 tests verts.
 
 ### Dettes connues
 - Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).
-- Acquittement pas encore exposé en HTTP/web/mobile (endpoint + lien signé : CC-09) ; UI incident/chat en CC-13.
+- Auth/login applicatif et rôles/navigation pas encore en place (CC-11) : l'endpoint d'acquittement renvoie 403 aux anonymes en attendant la page de connexion ; UI incident/chat en CC-13.
 - Clé API des nœuds pas encore générée/affichée depuis l'admin (CC-17).
 
 ---

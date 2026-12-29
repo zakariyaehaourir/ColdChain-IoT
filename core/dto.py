@@ -30,6 +30,7 @@ class NotificationRequest:
     recipient_email: str | None = None
     telegram_chat_id: str | None = None
     message: str = ""
+    ack_url: str = ""
     occurred_at: datetime | None = None
 
 

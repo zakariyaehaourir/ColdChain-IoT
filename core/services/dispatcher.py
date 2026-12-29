@@ -9,6 +9,7 @@ from django.utils import timezone
 from core.channels import ChannelNotFoundError, ChannelRegistry
 from core.dto import DeliveryResult, NotificationRequest
 from core.models import Incident, Notification, Profile
+from core.services.ack_links import AckLinkService
 
 User = get_user_model()
 
@@ -150,10 +151,16 @@ class NotificationDispatcher:
         temperature = self._current_temperature(incident)
         recipient_name = ""
         recipient_email = None
+        ack_url = ""
         if user is not None:
             recipient_name = user.get_full_name() or user.username
             if self._receives_email(user) and user.email:
                 recipient_email = user.email
+            ack_url = AckLinkService(clock=self._clock).build_url(
+                incident,
+                user,
+                now=occurred_at or self._clock(),
+            )
         return NotificationRequest(
             notification_id=notification.pk,
             incident_id=incident.pk,
@@ -169,6 +176,7 @@ class NotificationDispatcher:
             recipient_name=recipient_name,
             recipient_email=recipient_email,
             message=self._message(incident, temperature),
+            ack_url=ack_url,
             occurred_at=occurred_at or self._clock(),
         )
 

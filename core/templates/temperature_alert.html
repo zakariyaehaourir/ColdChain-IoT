@@ -81,12 +81,19 @@
               </table>
             </td>
           </tr>
-          {% if dashboard_url %}
+          {% if ack_url or dashboard_url %}
           <tr>
             <td align="center" style="padding:24px 40px 32px;">
-              <a href="{{ dashboard_url }}" style="display:inline-block;padding:14px 28px;border-radius:8px;background-color:#0b3c5d;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;">
+              {% if ack_url %}
+              <a href="{{ ack_url }}" style="display:inline-block;padding:14px 28px;border-radius:8px;background-color:#b4232c;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;">
+                Je prends en charge
+              </a>
+              {% endif %}
+              {% if dashboard_url %}
+              <a href="{{ dashboard_url }}" style="display:inline-block;margin-left:8px;padding:14px 28px;border-radius:8px;background-color:#0b3c5d;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;">
                 View dashboard
               </a>
+              {% endif %}
               <p style="margin:16px 0 0;color:#64748b;font-size:14px;line-height:1.5;">
                 Check the door seal, compressor, and stored products as soon as possible.
               </p>

@@ -166,6 +166,13 @@ MQTT_TOPIC = env("MQTT_TOPIC", default="coldchain/sensors")
 # Device used when a legacy MQTT payload has no device_id.
 MQTT_DEFAULT_DEVICE_ID = env("MQTT_DEFAULT_DEVICE_ID", default="FRIGO-LAB-01")
 ALERT_ENGINE_INTERVAL_SECONDS = env.int("ALERT_ENGINE_INTERVAL_SECONDS", default=30)
+# Absolute base URL used to build acknowledgement links in notifications
+APP_BASE_URL = env("APP_BASE_URL", default="http://localhost:8000")
+# Validity of a signed acknowledgement link (seconds)
+ACK_LINK_MAX_AGE_SECONDS = env.int(
+    "ACK_LINK_MAX_AGE_SECONDS",
+    default=7 * 24 * 3600,
+)
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

@@ -1,4 +1,4 @@
-from .escalation_exceptions import AckNotAllowedError
+from .escalation_exceptions import AckNotAllowedError, InvalidAckTokenError
 from .ingestion_exceptions import (
     DeviceNotFoundError,
     IngestionError,
@@ -10,6 +10,7 @@ __all__ = [
     "AckNotAllowedError",
     "DeviceNotFoundError",
     "IngestionError",
+    "InvalidAckTokenError",
     "InvalidDeviceKeyError",
     "PayloadValidationError",
 ]

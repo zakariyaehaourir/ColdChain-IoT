@@ -42,6 +42,7 @@ class EmailChannel(NotificationChannel):
             "device_name": request.fridge_name,
             "location": request.fridge_location,
             "recipient_name": request.recipient_name,
+            "ack_url": request.ack_url,
             "dashboard_url": getattr(settings, "DASHBOARD_URL", ""),
             "settings_url": getattr(settings, "ALERT_SETTINGS_URL", ""),
         }
