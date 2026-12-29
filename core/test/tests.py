@@ -1,6 +1,9 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from core.models import FridgeSensor
+
+User = get_user_model()
 
 
 class FridgeSensorModelTests(TestCase):
@@ -14,27 +17,45 @@ class FridgeSensorModelTests(TestCase):
 
 
 class HomeViewTests(TestCase):
-    def test_home_view_renders_index_template(self):
-        FridgeSensor.objects.create(temp=4.5, hum=62.0)
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="viewer",
+            email="viewer@example.com",
+            password="strong-pass-123",
+        )
+        self.client.force_login(self.user)
 
+    def test_home_view_renders_dashboard_template(self):
+        # CC-12 : /app/ affiche maintenant le dashboard multi-frigos
         response = self.client.get("/app/")
-
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "index.html")
+        # Rend dashboard.html, pas index.html (ancien template remplacé par CC-12)
+        self.assertTemplateUsed(response, "dashboard.html")
+        # Affiche le titre du tableau de bord
         self.assertContains(response, "Tableau de bord")
-        self.assertContains(response, "Température")
-        self.assertContains(response, "Humidité")
-        self.assertContains(response, "4,5")
-        self.assertContains(response, "62,0")
-        self.assertContains(response, 'id="latest-age"')
-        self.assertContains(response, 'class="sensor-card sensor-card--latest"')
-        self.assertContains(response, 'href="/history/"')
+        # Contient la grille de cartes frigos
+        self.assertContains(response, "grid gap-6")
+        # Affiche le nom de l'acteur (opérateur ou admin)
+        self.assertContains(response, "Opérateur")
+        # L'acteur vu dans la navbar
+        self.assertContains(response, "viewer")
 
-    def test_home_view_shows_empty_state_when_there_are_no_sensors(self):
+    def test_home_view_shows_empty_state_when_no_fridges(self):
+        # Sans frigo en BDD, le dashboard montre un état vide
         response = self.client.get("/app/")
-
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Aucune mesure disponible.")
+        # Affiche le message d'état vide
+        self.assertContains(response, "Aucun frigo accessible")
+
+
+class HistoryViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="viewer",
+            email="viewer@example.com",
+            password="strong-pass-123",
+        )
+        self.client.force_login(self.user)
 
     def test_history_view_shows_all_measurements_in_reverse_chronological_order(self):
         FridgeSensor.objects.create(temp=3.0, hum=55.0)
@@ -57,4 +78,6 @@ class HomeViewTests(TestCase):
         response = self.client.get("/history/")
 
         self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "history.html")
         self.assertContains(response, "Aucune mesure disponible.")
+

@@ -6,11 +6,17 @@ from core.views import (
     home_view,
     incident_ack_link_view,
     incident_ack_view,
+    operator_access_view,
     test_json_view,
 )
 
 urlpatterns = [
     path("", test_json_view, name="test_json"),
+    path(
+        "access/<str:token>/",
+        operator_access_view,
+        name="operator-access",
+    ),
     path("api/measurements/", MeasurementIngestView.as_view(), name="measurement-ingest"),
     path(
         "incidents/<int:pk>/ack/",

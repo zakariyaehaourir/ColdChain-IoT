@@ -1,0 +1,134 @@
+{% load static %}
+{% load humanize %}
+
+{% assign fridge = fridge %}
+{% assign actor = actor %}
+
+{% comment %}Récupérer la dernière mesure et les incidents actifs{% endcomment %}
+{% set last_measurement = fridge.measurement_set.order_by('-received_at').first %}
+{% set active_incident = fridge.incident_set.filter(ended_at__isnull=True).first %}
+
+{% comment %--- Card ---{% endcomment %}
+<div class="rounded-xl border border-slate-200 bg-white shadow-sm hover:shadow-md transition-shadow group">
+    {% comment %--- En-tête frigo ---%}
+    <div class="p-4 flex justify-between items-start">
+        <div>
+            <h3 class="font-medium text-slate-900">{{ fridge.name }}</h3>
+            <p class="text-xs text-slate-500">{{ fridge.location|default:"Non défini" }}</p>
+        </div>
+        {% if actor.is_staff %}
+        <div class="ml-2">
+            <a href="{% url 'admin:core_fridge_change' fridge.pk %}" class="text-xs text-sky-600 hover:underline" target="_blank">
+                Admin
+            </a>
+        </div>
+        {% endif %}
+    </div>
+
+    {% comment %--- Section Température ---%}
+    <div class="p-4 border-y border-amber-200{% if last_measurement and last_measurement.temperature >= 2 and last_measurement.temperature <= 8 %} bg-amber-50{% endif %}">
+        <div class="flex items-center justify-between">
+            <span class="text-sm font-medium text-slate-700">Température</span>
+            <span class="text-2xl font-bold{% if last_measurement %}{% if last_measurement.temperature >= 2 and last_measurement.temperature <= 8 %} text-slate-900{% else %} text-red-600{% endif %}{% else %} text-slate-400{% endif %}">{{ last_measurement.temperature|default:"—" }}°C</span>
+        </div>
+        <p class="text-xs{% if last_measurement %}{% if last_measurement.temperature >= 2 and last_measurement.temperature <= 8 %} text-amber-600{% else %} text-red-600{% endif %}{% else %} text-slate-400{% endif %}{% if last_measurement %} ml-1{% endif %}">
+            {% if last_measurement %}
+            {% if last_measurement.temperature >= 2 and last_measurement.temperature <= 8 %}
+            ✅ Dans la plage 2–8 °C
+            {% else %}
+            ⚠️ Hors plage
+            {% endif %}
+            {% else %}
+            Aucune mesure
+            {% endif %}
+            {% endif %}
+        </p>
+    </div>
+
+    {% comment %--- Section Humidité ---%}
+    <div class="p-4 border-y border-slate-200{% if last_measurement %}{% if last_measurement.humidity is not none %} bg-slate-50{% endif %}{% endif %}">
+        <div class="flex items-center justify-between">
+            <span class="text-sm font-medium text-slate-700">Humidité</span>
+            {% if last_measurement and last_measurement.humidity is not none %}
+            <span class="text-2xl font-bold text-slate-900">{{ last_measurement.humidity }}%</span>
+            {% else %}
+            <span class="text-2xl font-bold text-slate-400">—</span>
+            {% endif %}
+            {% else %}
+            <span class="text-2xl font-bold text-slate-400">—</span>
+            {% endif %}
+        </div>
+        <p class="text-xs text-slate-500">
+            {% if last_measurement and last_measurement.humidity is not none %}
+            Mesurée
+            {% else %}
+            Non disponible
+            {% endif %}
+        </p>
+    </div>
+
+    {% comment %--- Section Dernière synchro ---%}
+    <div class="p-4 border-y border-amber-200 bg-amber-50">
+        <div class="flex items-center justify-between">
+            <span class="text-sm font-medium text-slate-700">Dernière synchro</span>
+            {% if last_measurement %}
+            {% if last_measurement.device and last_measurement.device.status == 'OFFLINE' %}
+            Hors ligne depuis {{ last_measurement.received_at|timesince }} / mesurée il y a {{ last_measurement.received_at|timesince|default:"—" }}
+            {% elif last_measurement.device %}
+            Il y a {{ last_measurement.received_at|timesince }}
+            {% else %}
+            Il y a {{ last_measurement.received_at|timesince|default:"—" }}
+            {% endif %}
+            {% else %}
+            Jamais mesurée
+            {% endif %}
+        </div>
+    </div>
+
+    {% comment %--- Section Incident actif ---%}
+    {% if active_incident %}
+    <div class="p-4 border-y border-red-200 bg-red-50">
+        <div class="flex items-center justify-between">
+            <span class="text-sm font-medium text-slate-700">Incident</span>
+            <span class="text-xs text-red-600">Actif depuis {{ active_incident.started_at|timesince }}</span>
+        </div>
+        <p class="text-xs text-red-600">
+            Type: {{ active_incident.get_type_display }}{% if active_incident.type == "TEMP" %} (température){% endif %}
+        </p>
+        {% if not active_incident.acked_at %}
+        <p class="text-xs text-amber-600">Non encore acquitté</p>
+        {% else %}
+        <p class="text-xs text-amber-600">Acquitté par {{ active_incident.acked_by.get_full_name|default:active_incident.acked_by.username }}</p>
+        {% endif %}
+        {% if active_incident.current_level %}
+        <p class="text-xs text-amber-500">Niveau d'escalade: N{{ active_incident.current_level }}{% if active_incident.current_level == 1 %} (N1){% endif %}{% if active_incident.current_level == 2 %} (N1+N2){% endif %}{% if active_incident.current_level == 3 %} (N1+N2+N3){% endif %}</p>
+        {% endif %}
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="p-4 border-y border-amber-200 bg-amber-50">
+        <p class="text-sm text-slate-700">Aucun incident actif</p>
+    </div>
+    {% endif %}
+
+    {% comment %--- Compte à rebours excursion (TEMP uniquement) ---%}
+    {% if active_incident and active_incident.type == "TEMP" and active_incident.started_at %}
+    <div class="p-4 border-y border-sky-200 bg-sky-50">
+        <div class="flex items-center justify-between">
+            <span class="text-sm font-medium text-slate-700">Excursion TEMP</span>
+            <span class="text-xs text-sky-600">Temps écoulé</span>
+        </div>
+        <p class="text-xs text-sky-600">
+            {{ active_incident.started_at|timesince }} hors plage
+        </p>
+        {% if active_incident.alerted_10h_at %}
+        <p class="text-xs text-red-600">⚠️ Décompensé (10 h)</p>
+        {% elif active_incident.alerted_8h_at %}
+        <p class="text-xs text-amber-600">⚠️ Seuil 8 h atteint</p>
+        {% elif active_incident.alerted_5h_at %}
+        <p class="text-xs text-amber-600">⚠️ Seuil 5 h atteint</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+</div>

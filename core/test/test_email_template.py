@@ -63,6 +63,14 @@ class EmailAlertTemplateTests(TestCase):
         self.assertNotIn("tailwind_css", html_message)
 
     def test_dashboard_uses_web_logo_and_favicon(self):
+        from django.contrib.auth import get_user_model
+
+        user = get_user_model().objects.create_user(
+            username="viewer",
+            email="viewer@example.com",
+            password="strong-pass-123",
+        )
+        self.client.force_login(user)
         response = self.client.get("/app/")
 
         self.assertEqual(response.status_code, 200)

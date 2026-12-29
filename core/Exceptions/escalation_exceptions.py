@@ -4,3 +4,7 @@ class AckNotAllowedError(Exception):
 
 class InvalidAckTokenError(Exception):
     """Raised when a signed acknowledgement link is invalid or expired."""
+
+
+class InvalidAccessTokenError(Exception):
+    """Raised when a signed operator access link is invalid or expired."""

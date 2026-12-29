@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Tableau de bord | ColdChain{% endblock %}
+{% block heading %}Tableau de bord{% endblock %}
+
+{% block content %}
+<section class="mx-auto w-full max-w-7xl px-4 py-6">
+    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+
+        {% for fridge in fridges %}
+        {% with actor=actor %}
+        {% include "fridge_card.html" with fridge=fridge actor=actor %}
+        {% endwith %}
+        {% endfor %}
+
+    </div>
+
+    {% if fridges|length == 0 %}
+    <div class="col-span-full text-center py-12">
+        <p class="text-slate-500">Aucun frigo accessible</p>
+        {% if actor.is_staff %}
+        <p class="mt-2 text-sm text-slate-600">
+            Ajoutez des frigos via l'admin Django (/admin/) ou donnez un accès signé à un opérateur.
+        </p>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

@@ -5,7 +5,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.Exceptions import AckNotAllowedError
-from core.models import EscalationChain, EventLog, Incident, IncidentEvent, Profile
+from core.models import EventLog, Incident, IncidentEvent
+from core.permissions import can_acknowledge
 
 
 class IncidentAcknowledgementService:
@@ -19,17 +20,7 @@ class IncidentAcknowledgementService:
         self._clock = clock or timezone.now
 
     def is_allowed(self, incident: Incident, user) -> bool:
-        if user is None or not getattr(user, "is_authenticated", False):
-            return False
-        if getattr(user, "is_superuser", False):
-            return True
-        profile = getattr(user, "profile", None)
-        if isinstance(profile, Profile) and profile.role == Profile.Role.ADMIN:
-            return True
-        return EscalationChain.objects.filter(
-            fridge=incident.fridge,
-            user=user,
-        ).exists()
+        return can_acknowledge(user, incident)
 
     def acknowledge(
         self,

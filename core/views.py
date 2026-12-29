@@ -1,16 +1,22 @@
 from django.contrib.auth import get_user_model
-from django.http import (
-    HttpResponseForbidden,
-    JsonResponse,
-)
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
-from core.Exceptions import AckNotAllowedError, InvalidAckTokenError
+from core.Exceptions import (
+    AckNotAllowedError,
+    InvalidAccessTokenError,
+    InvalidAckTokenError,
+)
 from core.models import FridgeSensor, Incident
+from core.permissions import accessible_fridges, get_actor
 from core.services.ack_links import AckLinkService
 from core.services.escalation import IncidentAcknowledgementService
+from core.services.operator_access import (
+    OperatorAccessService,
+    open_operator_session,
+)
 
 User = get_user_model()
 
@@ -20,21 +26,78 @@ def test_json_view(request):
 
 
 def home_view(request):
-    latest_sensor = FridgeSensor.objects.order_by("-dt").first()
+    actor = get_actor(request)
+    if actor is None:
+        return _forbidden(
+            request,
+            "Utilisez votre lien d'accès personnel ou connectez-vous comme administrateur.",
+        )
+    fridges = accessible_fridges(actor)
     context = {
-        "latest_sensor": latest_sensor,
+        "fridges": fridges,
         "active_page": "dashboard",
+        "actor": actor,
     }
-    return render(request, "index.html", context)
+    return render(request, "dashboard.html", context)
 
 
 def history_view(request):
+    if get_actor(request) is None:
+        return _forbidden(
+            request,
+            "Utilisez votre lien d'accès personnel ou connectez-vous comme administrateur.",
+        )
     sensors = FridgeSensor.objects.order_by("-dt")
     context = {
         "sensors": sensors,
         "active_page": "history",
     }
     return render(request, "history.html", context)
+
+
+@require_http_methods(["GET"])
+def operator_access_view(request, token):
+    """Open a password-less operator session from a signed personal link."""
+    service = OperatorAccessService()
+    try:
+        parsed = service.parse_token(token)
+    except InvalidAccessTokenError as exc:
+        return render(
+            request,
+            "403.html",
+            {"detail": str(exc)},
+            status=403,
+        )
+
+    user = User.objects.filter(pk=parsed.user_id, is_active=True).first()
+    if user is None:
+        return render(
+            request,
+            "403.html",
+            {"detail": "Lien d'accès opérateur invalide."},
+            status=403,
+        )
+
+    open_operator_session(request, user)
+    next_url = request.GET.get("next")
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(next_url)
+    return redirect("home")
+
+
+def permission_denied_view(request, exception=None):
+    """Custom 403 page (French, role-aware navigation)."""
+    return render(request, "403.html", status=403)
+
+
+def _forbidden(request, detail: str):
+    if _wants_json(request):
+        return JsonResponse({"detail": detail}, status=403)
+    return render(request, "403.html", {"detail": detail}, status=403)
 
 
 def _wants_json(request) -> bool:
@@ -63,24 +126,18 @@ def incident_ack_view(request, pk):
         Incident.objects.select_related("fridge", "acked_by"),
         pk=pk,
     )
-    if not request.user.is_authenticated:
-        if _wants_json(request):
-            return JsonResponse(
-                {"detail": "Authentification requise."},
-                status=403,
-            )
-        return HttpResponseForbidden("Authentification requise.")
+    actor = get_actor(request)
+    if actor is None:
+        return _forbidden(request, "Accès opérateur ou administrateur requis.")
 
     already = incident.acked_at is not None
     try:
         incident = IncidentAcknowledgementService().acknowledge(
             incident,
-            request.user,
+            actor,
         )
     except AckNotAllowedError as exc:
-        if _wants_json(request):
-            return JsonResponse({"detail": str(exc)}, status=403)
-        return HttpResponseForbidden(str(exc))
+        return _forbidden(request, str(exc))
 
     if _wants_json(request):
         return JsonResponse(_ack_payload(incident, already))
