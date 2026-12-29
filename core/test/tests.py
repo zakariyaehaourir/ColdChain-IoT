@@ -73,8 +73,8 @@ class HomeViewTests(TestCase):
         self.assertContains(response, "Aucune mesure disponible.")
 
     def test_history_view_shows_all_measurements_in_reverse_chronological_order(self):
-        older_sensor = FridgeSensor.objects.create(temp=3.0, hum=55.0)
-        newer_sensor = FridgeSensor.objects.create(temp=4.5, hum=62.0)
+        FridgeSensor.objects.create(temp=3.0, hum=55.0)
+        FridgeSensor.objects.create(temp=4.5, hum=62.0)
 
         response = self.client.get("/history/")
 

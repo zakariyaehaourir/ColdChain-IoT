@@ -181,7 +181,21 @@ docker compose up --build
 
 ---
 
-## 7. Règles de collaboration
+## 7. CI/CD (GitHub Actions)
+
+Workflows dans `.github/workflows/` :
+- **`ci.yml`** (sur push `develop`/`main`, PR vers `develop`/`main`, manuel) :
+  - `quality` : `ruff check .`, `manage.py check`, `makemigrations --check --dry-run` ;
+  - `security` : `bandit` (code) + `pip-audit -r requirements.txt` (dépendances) ;
+  - `tests` : suite Django complète (Python 3.12) ;
+  - `docker` : build de l'image (`infra/Dockerfile`) sans push + smoke test `manage.py check` dans le conteneur.
+- **`cd.yml`** : se déclenche **uniquement** après un CI réussi sur `main` (merge) ou sur publication d'une release GitHub. Publie l'image sur GHCR (`sha-<commit>`, `latest`, tag de release) puis job `deploy` (environnement `production`, squelette à brancher avec les secrets `DEPLOY_HOST`/`DEPLOY_USER`/`DEPLOY_SSH_KEY`). Jamais de déploiement depuis `develop` ou une PR.
+
+Règles de branche : développement sur `develop` (ou branches `feat/*` → PR vers `develop`) ; `main` ne reçoit que les merges validés / releases. Outils locaux dans `requirements-dev.txt` ; config Ruff dans `pyproject.toml`.
+
+---
+
+## 8. Règles de collaboration
 
 1. **Relire ce fichier** avant de commencer à coder et le mettre à jour si une décision change.
 2. Toujours distinguer **existant** (section 3) et **cible** (section 4) ; ne pas supposer que les endpoints du cahier des charges existent déjà.

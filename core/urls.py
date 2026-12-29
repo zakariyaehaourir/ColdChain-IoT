@@ -1,7 +1,7 @@
 from django.urls import path
-from core.views import test_json_view, home_view, history_view
 
 from core.api import SensorListCreateView
+from core.views import history_view, home_view, test_json_view
 
 urlpatterns = [
     path('', test_json_view, name='test_json'),

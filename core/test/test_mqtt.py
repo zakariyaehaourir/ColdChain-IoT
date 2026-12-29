@@ -1,13 +1,12 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import paho.mqtt.client as mqtt
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
-import paho.mqtt.client as mqtt
 
 from core.commands.run_mqtt import Command, on_message
 from core.dto import SensorReadingDTO
-from core.signals import high_temperature_detected
 
 
 class SensorReadingDTOTests(SimpleTestCase):

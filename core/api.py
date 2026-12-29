@@ -1,8 +1,11 @@
 import logging
-from .models import FridgeSensor
-from config.serializers import DHT11serialize
+
 from django.conf import settings
 from rest_framework import generics
+
+from config.serializers import DHT11serialize
+
+from .models import FridgeSensor
 from .signals import high_temperature_detected
 
 logger = logging.getLogger(__name__)

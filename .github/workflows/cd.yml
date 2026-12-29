@@ -1,0 +1,111 @@
+name: CD
+
+# Deployment pipeline rule:
+# - a merge (push) on main after the CI workflow succeeded, or
+# - a published GitHub release.
+# Nothing is published or deployed from develop / pull requests.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+concurrency:
+  group: cd-${{ github.event_name }}-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build & publish Docker image
+    if: >
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Compute image name
+        id: image
+        run: |
+          echo "image=ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          tags=("${IMAGE}:sha-${SOURCE_SHA}")
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
+            tags+=("${IMAGE}:latest")
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            tags+=("${IMAGE}:${GITHUB_REF_NAME#v}" "${IMAGE}:latest")
+          fi
+
+          tag_args=()
+          for tag in "${tags[@]}"; do
+            tag_args+=(--tag "$tag")
+          done
+
+          docker buildx build \
+            --push \
+            --file infra/Dockerfile \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            "${tag_args[@]}" \
+            .
+
+      - name: Publication summary
+        run: |
+          echo "### Image Docker publiée" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Image : \`${{ steps.image.outputs.image }}:sha-${SOURCE_SHA}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Déclencheur : \`${GITHUB_EVENT_NAME}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to production
+    needs: publish
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - name: Deployment hand-off
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          # TODO (future): pull the published image on the production server
+          # once DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY are configured.
+          echo "Image à déployer : ${IMAGE}:sha-${SOURCE_SHA}"
+          if [ -z "${DEPLOY_HOST}" ]; then
+            echo "::notice title=Déploiement serveur non configuré::L'image est publiée sur GHCR. Renseigner les secrets de l'environnement 'production' pour brancher le déploiement."
+          else
+            echo "::notice title=Déploiement serveur à brancher::Hôte cible détecté (${DEPLOY_HOST}) — le script de déploiement sera implémenté dans un prochain ticket."
+          fi

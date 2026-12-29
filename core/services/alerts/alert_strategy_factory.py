@@ -1,9 +1,10 @@
 from typing import List
 
 from .alert_strategy import AlertStrategy
+from .email_recipient_provider import MockOperatorEmailProvider
 from .email_strategy import EmailAlertStrategy
 from .telegram_strategy import TelegramAlertStrategy
-from .email_recipient_provider import MockOperatorEmailProvider
+
 
 class AlertStrategyFactory:
     """

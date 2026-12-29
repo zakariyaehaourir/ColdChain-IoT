@@ -1,15 +1,18 @@
+import logging
 from email.mime.image import MIMEImage
 from pathlib import Path
 
+from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.html import strip_tags
-from .alert_strategy import AlertStrategy
-from django.conf import settings
-import logging
-from .email_recipient_provider import OperatorEmailProvider
+
 from core.Exceptions import AlertDispatchError
+
+from .alert_strategy import AlertStrategy
+from .email_recipient_provider import OperatorEmailProvider
+
 logger = logging.getLogger(__name__)
 
 class EmailAlertStrategy(AlertStrategy):

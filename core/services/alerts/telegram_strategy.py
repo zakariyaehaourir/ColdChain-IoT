@@ -1,9 +1,11 @@
 import logging
+
 import requests
 from django.conf import settings
 
-from .alert_strategy import AlertStrategy
 from core.Exceptions import AlertDispatchError
+
+from .alert_strategy import AlertStrategy
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +15,7 @@ class TelegramAlertStrategy(AlertStrategy):
             token = settings.TELEGRAM_BOT_TOKEN
             chat_id = settings.TELEGRAM_CHAT_ID
             
-            message = f"⚠️ <b>ESP Alert</b> : Abnormal temperature detected ({temperature}°C)"
+            message = f"⚠️ <b>ESP Alert</b> : Anormal temperature detected ({temperature}°C)"
             
             url = f"https://api.telegram.org/bot{token}/sendMessage"
             payload = {

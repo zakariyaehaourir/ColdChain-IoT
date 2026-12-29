@@ -1,10 +1,12 @@
 import logging
 import threading
+
 from django.dispatch import receiver
 
-from .signals import high_temperature_detected
-from core.services.alerts import AlertStrategyFactory
 from core.Exceptions import AlertDispatchError
+from core.services.alerts import AlertStrategyFactory
+
+from .signals import high_temperature_detected
 
 logger = logging.getLogger(__name__)
 

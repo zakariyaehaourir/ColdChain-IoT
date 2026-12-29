@@ -3,6 +3,7 @@ from django.apps import AppConfig
 
 class CoreConfig(AppConfig):
     name = "core"
-    default_auto_field = 'django.db.models.BigAutoField'
+    default_auto_field = "django.db.models.BigAutoField"
+
     def ready(self):
-        import core.receivers
+        from core import receivers  # noqa: F401  (registers signal handlers)

@@ -1,10 +1,12 @@
-import logging
 import json
+import logging
+
 import paho.mqtt.client as mqtt
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from core.models import FridgeSensor
+
 from core.dto import SensorReadingDTO
+from core.models import FridgeSensor
 from core.signals import high_temperature_detected
 
 logger = logging.getLogger(__name__)
