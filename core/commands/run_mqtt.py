@@ -1,49 +1,42 @@
-import json
 import logging
 
 import paho.mqtt.client as mqtt
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from core.dto import SensorReadingDTO
-from core.models import FridgeSensor
-from core.signals import high_temperature_detected
+from core.Exceptions import IngestionError
+from core.services.ingestion import MeasurementIngestionService
 
 logger = logging.getLogger(__name__)
 
 
 def on_message(client, userdata, message):
+    service = MeasurementIngestionService()
     try:
-        reading = SensorReadingDTO.from_json(message.payload)
-    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        measurement = service.ingest_from_mqtt(
+            message.payload,
+            default_device_id=settings.MQTT_DEFAULT_DEVICE_ID,
+        )
+    except IngestionError as exc:
         logger.error(
-            "Could not deserialize MQTT message from topic %s: %s",
+            "Could not ingest MQTT message from topic %s: %s",
             message.topic,
             exc,
         )
         return
 
     logger.info(
-        "Deserialized MQTT reading from topic %s: temperature=%.1f C, humidity=%.1f%%",
+        "Stored MQTT measurement #%s from topic %s for %s: temperature=%s C, humidity=%s%%",
+        measurement.pk,
         message.topic,
-        reading.temp,
-        reading.hum,
+        measurement.device.device_id,
+        measurement.temperature,
+        measurement.humidity,
     )
-    FridgeSensor.objects.create(temp=reading.temp, hum=reading.hum)
-    if reading.temp > settings.CRITICAL_TEMPERATURE_THRESHOLD:
-        logger.info(
-            "Temperature %.1f C exceeded the critical threshold of %.1f C.",
-            reading.temp,
-            settings.CRITICAL_TEMPERATURE_THRESHOLD,
-        )
-        high_temperature_detected.send(
-            sender=Command,
-            temperature=reading.temp,
-        )
 
 
 class Command(BaseCommand):
-    help = "Connect to the configured MQTT broker and deserialize sensor readings."
+    help = "Connect to the configured MQTT broker and ingest sensor readings."
 
     def handle(self, *args, **options):
         broker_host = settings.MQTT_BROKER_HOST

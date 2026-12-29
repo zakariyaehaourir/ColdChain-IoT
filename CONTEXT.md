@@ -43,21 +43,26 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - Firmware ESP8266 (`firmware/sketch.ino`) : lit DHT11 et publie sur MQTT `coldchain/sensors` le payload `{"temp":…,"hum":…}`.
 
 ### Modèle actuel
-- `core.models.FridgeSensor` (legacy : `temp`, `hum`, `dt`) est encore utilisé par l'ingestion MQTT et les anciennes pages tant que CC-04/CC-05 ne basculent pas sur le nouveau domaine.
-- Modèles cible créés (CC-02) : `Profile`, `Fridge`, `Device`, `EscalationChain`, `Measurement`, `Incident`, `IncidentEvent`, `Notification`, `EventLog`, avec contraintes (un seul incident actif par frigo, niveaux 1–3, index mesure). Les lignes existantes de `FridgeSensor` ont été copiées vers `Measurement` (frigo « Frigo laboratoire (migré) », nœud `FRIGO-LAB-01`). L'ancienne table sera supprimée quand l'ingestion utilisera le nouveau domaine.
+- Modèles cible (CC-02) : `Profile`, `Fridge`, `Device`, `EscalationChain`, `Measurement`, `Incident`, `IncidentEvent`, `Notification`, `EventLog`, avec contraintes (un seul incident actif par frigo, niveaux 1–3, index mesure). Les lignes existantes de `FridgeSensor` ont été copiées vers `Measurement` (frigo « Frigo laboratoire (migré) », nœud `FRIGO-LAB-01`).
+- `core.models.FridgeSensor` (legacy : `temp`, `hum`, `dt`) reste encore utilisé par l'ancien endpoint `/sensors/` et les anciennes pages `/app/`, `/history/` jusqu'à CC-05/CC-12/CC-16. Il sera supprimé ensuite.
 
 ### Endpoints et pages actuels
 | Méthode | Route | Rôle actuel |
 | --- | --- | --- |
 | GET | `/` | Vue test JSON (`test_json_view`) |
-| GET / POST | `/sensors/` | DRF `SensorListCreateView` : liste et création directe d'un `FridgeSensor`. Un POST au-dessus de `CRITICAL_TEMPERATURE_THRESHOLD` déclenche le signal d'alerte |
+| GET / POST | `/sensors/` | DRF `SensorListCreateView` : liste et création directe d'un `FridgeSensor` (legacy, à supprimer en CC-05). Un POST au-dessus de `CRITICAL_TEMPERATURE_THRESHOLD` déclenche le signal d'alerte |
+| POST | `/api/measurements/` | Ingestion nœud (CC-04) : en-tête `X-Device-Key`, payload JSON `device_id`, `temperature`/`humidity` (ou `temp`/`hum`), `sensor_ok`, `firmware`. Réponses 201 / 400 / 401 / 404 |
 | GET | `/app/` | Tableau de bord : dernier relevé unique + âge de la mesure |
 | GET | `/history/` | Historique : toutes les mesures, recherche côté client |
 | GET | `/admin/` | Admin Django |
 
-### Ingestion actuelle
-- `core/commands/run_mqtt.py` (réexporté par `core/management/commands/run_mqtt.py`) : écoute MQTT, parse via `SensorReadingDTO`, crée un `FridgeSensor`.
-- L'ancien endpoint `/sensors/` accepte aussi une création directe (utilisé par d'anciens tests).
+### Ingestion actuelle (CC-04)
+- `MeasurementIngestionService` (`core/services/ingestion.py`) : point d'entrée unique, injection par constructeur (`ApiKeyService`, `MeasurementPayloadParser`, horloge). `ingest_from_device(payload, api_key)` pour HTTP, `ingest_from_mqtt(payload, default_device_id)` pour MQTT. Il crée la `Measurement` (horodatage serveur) et met à jour `Device.last_seen`, `status=ONLINE` et `firmware`.
+- `MeasurementPayloadParser` (`core/dto.py`) valide le JSON, accepte `temperature`/`humidity` et les noms firmware `temp`/`hum`, `sensor_ok=false` accepté sans mesures, rejette valeurs non finies/mauvais types.
+- `ApiKeyService` (`core/services/device_keys.py`) : clé aléatoire `secrets.token_urlsafe(32)`, stockée uniquement hachée en SHA-256 dans `Device.api_key_hash`, vérification `hmac.compare_digest`.
+- `POST /api/measurements/` (`MeasurementIngestView`, `core/api.py`) : authentifie par `X-Device-Key`.
+- Adaptateur MQTT `core/commands/run_mqtt.py` : appelle `ingest_from_mqtt`, `device_id` du payload sinon `settings.MQTT_DEFAULT_DEVICE_ID` (défaut `FRIGO-LAB-01`). Plus de création de `FridgeSensor` ni de signal depuis MQTT.
+- L'ancien endpoint `/sensors/` reste en place (legacy) jusqu'à CC-05.
 
 ### Alertes actuelles (elles fonctionnent — base du MVP)
 - Signal `high_temperature_detected` → `core/receivers.py` → thread → `AlertStrategyFactory` → stratégies :
@@ -66,13 +71,12 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - Les stratégies implémentent `AlertStrategy` (`sendAlert(temperature)`), sans être encore reliées aux frigos, incidents ou chaînes d'escalade.
 
 ### Tests actuels
-- `core/test/` : tests de l'ancien comportement (`/sensors/`, e-mail/Telegram). Ils seront réécrits quand l'ingestion et les canaux changeront.
+- `core/test/` : tests modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), anciens endpoints `/sensors/` et pages legacy, e-mail/Telegram. 54 tests verts.
 
 ### Dettes connues
-- Templates avec caractères mal encodés (mojibake UTF-8).
-- Réglages/credentials en dur, `DEBUG=True`, timezone UTC, langue `en-us`.
-- `FridgeSensor.__str__` référence un champ `created_at` inexistant.
-- Modif locale non commitée dans `core/services/alerts/email_recipient_provider.py`.
+- `FridgeSensor` et l'ancien chemin signal/thread/`/sensors/` encore présents (suppression prévue CC-05).
+- Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).
+- Clé API des nœuds pas encore générée/affichée depuis l'admin (CC-17).
 
 ---
 

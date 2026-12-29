@@ -1,30 +1,118 @@
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
+from typing import Any
+
+from core.Exceptions import PayloadValidationError
+
+MAX_DEVICE_ID_LENGTH = 64
+MAX_FIRMWARE_LENGTH = 50
 
 
 @dataclass(frozen=True)
-class SensorReadingDTO:
-    temp: float
-    hum: float
+class MeasurementInput:
+    """Validated measurement values, independent from HTTP/MQTT transport."""
 
-    @classmethod
-    def from_json(cls, payload: bytes) -> "SensorReadingDTO":
-        data = json.loads(payload.decode("utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("MQTT payload must be a JSON object.")
+    device_id: str | None
+    temperature: float | None
+    humidity: float | None
+    sensor_ok: bool = True
+    firmware: str = ""
 
-        values = {}
-        for field in ("temp", "hum"):
-            value = data.get(field)
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise ValueError(f"MQTT payload field '{field}' must be numeric.")
+
+class MeasurementPayloadParser:
+    """Parses and validates measurement payloads from HTTP or MQTT.
+
+    Accepts the canonical API field names (``temperature``/``humidity``) and the
+    legacy firmware names (``temp``/``hum``).
+    """
+
+    TEMPERATURE_KEYS = ("temperature", "temp")
+    HUMIDITY_KEYS = ("humidity", "hum")
+
+    def parse(self, payload: bytes | str | Mapping[str, Any]) -> MeasurementInput:
+        data = self._as_mapping(payload)
+
+        sensor_ok = data.get("sensor_ok", True)
+        if not isinstance(sensor_ok, bool):
+            raise PayloadValidationError("Field 'sensor_ok' must be a boolean.")
+
+        temperature = self._parse_number(data, self.TEMPERATURE_KEYS)
+        humidity = self._parse_number(data, self.HUMIDITY_KEYS)
+
+        if sensor_ok and (temperature is None or humidity is None):
+            raise PayloadValidationError(
+                "Fields 'temperature'/'temp' and 'humidity'/'hum' are required "
+                "when sensor_ok is true."
+            )
+
+        device_id = self._parse_optional_text(data, "device_id", MAX_DEVICE_ID_LENGTH)
+        firmware = self._parse_optional_text(data, "firmware", MAX_FIRMWARE_LENGTH) or ""
+
+        return MeasurementInput(
+            device_id=device_id,
+            temperature=temperature,
+            humidity=humidity,
+            sensor_ok=sensor_ok,
+            firmware=firmware,
+        )
+
+    def _as_mapping(self, payload: bytes | str | Mapping[str, Any]) -> Mapping[str, Any]:
+        if isinstance(payload, Mapping):
+            return payload
+        if isinstance(payload, (bytes, bytearray)):
             try:
-                number = float(value)
-            except OverflowError as exc:
-                raise ValueError(f"MQTT payload field '{field}' must be finite.") from exc
-            if not isfinite(number):
-                raise ValueError(f"MQTT payload field '{field}' must be finite.")
-            values[field] = number
+                payload = payload.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise PayloadValidationError("Payload must be valid UTF-8.") from exc
+        if isinstance(payload, str):
+            try:
+                decoded = json.loads(payload)
+            except json.JSONDecodeError as exc:
+                raise PayloadValidationError("Payload must be valid JSON.") from exc
+            if not isinstance(decoded, dict):
+                raise PayloadValidationError("Payload must be a JSON object.")
+            return decoded
+        raise PayloadValidationError("Payload must be a JSON object.")
 
-        return cls(**values)
+    def _parse_number(
+        self,
+        data: Mapping[str, Any],
+        keys: tuple[str, ...],
+    ) -> float | None:
+        key = next((candidate for candidate in keys if candidate in data), None)
+        if key is None:
+            return None
+        value = data[key]
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise PayloadValidationError(f"Field '{key}' must be numeric.")
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise PayloadValidationError(f"Field '{key}' must be finite.") from exc
+        if not isfinite(number):
+            raise PayloadValidationError(f"Field '{key}' must be finite.")
+        return number
+
+    def _parse_optional_text(
+        self,
+        data: Mapping[str, Any],
+        key: str,
+        max_length: int,
+    ) -> str | None:
+        value = data.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise PayloadValidationError(f"Field '{key}' must be a string.")
+        value = value.strip()
+        if not value:
+            return None
+        if len(value) > max_length:
+            raise PayloadValidationError(
+                f"Field '{key}' must be at most {max_length} characters."
+            )
+        return value

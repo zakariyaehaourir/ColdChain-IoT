@@ -157,6 +157,8 @@ ALERT_RECIPIENT_EMAILS = env.list("ALERT_RECIPIENT_EMAILS", default=[])
 MQTT_BROKER_HOST = env("MQTT_BROKER_HOST", default="localhost")
 MQTT_BROKER_PORT = env.int("MQTT_BROKER_PORT", default=1883)
 MQTT_TOPIC = env("MQTT_TOPIC", default="coldchain/sensors")
+# Device used when a legacy MQTT payload has no device_id.
+MQTT_DEFAULT_DEVICE_ID = env("MQTT_DEFAULT_DEVICE_ID", default="FRIGO-LAB-01")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
