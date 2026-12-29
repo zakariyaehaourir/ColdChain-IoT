@@ -25,13 +25,13 @@ class EmailAlertTemplateTests(TestCase):
         self.assertEqual(message.subject, "Critical Alert: High Temperature Detected!")
         self.assertEqual(message.from_email, "alerts@example.com")
         self.assertEqual(message.to, ["operator@example.com"])
-        self.assertIn("36.5°C", message.body)
+        self.assertIn("36,5°C", message.body)
         self.assertEqual(len(message.alternatives), 1)
 
         html_message, content_type = message.alternatives[0]
         self.assertEqual(content_type, "text/html")
-        self.assertIn("36.5°C", html_message)
-        self.assertIn("30.0°C", html_message)
+        self.assertIn("36,5°C", html_message)
+        self.assertIn("30,0°C", html_message)
         self.assertIn('src="cid:coldchain-banner"', html_message)
         self.assertEqual(len(message.attachments), 1)
         self.assertEqual(message.attachments[0].get_content_type(), "image/png")

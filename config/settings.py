@@ -26,7 +26,7 @@ environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
 SECRET_KEY = env('SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env.bool("DEBUG", default=False)
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
@@ -53,9 +53,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
-CSRF_TRUSTED_ORIGINS = [
-    "https://Zakariyae.pythonanywhere.com",
-]
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
 ROOT_URLCONF = "config.urls"
 
@@ -110,9 +108,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = env("LANGUAGE_CODE", default="fr")
 
-TIME_ZONE = "UTC"
+TIME_ZONE = env("TIME_ZONE", default="Africa/Casablanca")
 
 USE_I18N = True
 
@@ -128,15 +126,18 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 # Moteur d'envoi par SMTP
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
-EMAIL_HOST = 'smtp.gmail.com'
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default="django.core.mail.backends.smtp.EmailBackend",
+)
+EMAIL_HOST = env("EMAIL_HOST", default="smtp.gmail.com")
 
-EMAIL_PORT = 587
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
 
-EMAIL_USE_TLS = True
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 
-EMAIL_USE_SSL = False
-EMAIL_TIMEOUT = 10
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 
 EMAIL_HOST_USER = env('EMAIL_HOST_USER')
 
@@ -146,7 +147,11 @@ DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL')
 
 TELEGRAM_BOT_TOKEN = env('TELEGRAM_BOT_TOKEN')
 TELEGRAM_CHAT_ID = env.int('TELEGRAM_CHAT_ID')
-CRITICAL_TEMPERATURE_THRESHOLD:float=env.float('CRITICAL_TEMPERATURE_THRESHOLD')
+CRITICAL_TEMPERATURE_THRESHOLD: float = env.float(
+    "CRITICAL_TEMPERATURE_THRESHOLD",
+    default=8.0,
+)
+ALERT_RECIPIENT_EMAILS = env.list("ALERT_RECIPIENT_EMAILS", default=[])
 MQTT_BROKER_HOST = env("MQTT_BROKER_HOST", default="localhost")
 MQTT_BROKER_PORT = env.int("MQTT_BROKER_PORT", default=1883)
 MQTT_TOPIC = env("MQTT_TOPIC", default="coldchain/sensors")

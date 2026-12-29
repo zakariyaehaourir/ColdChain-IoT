@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from django.core.management import call_command
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 import paho.mqtt.client as mqtt
 
 from core.commands.run_mqtt import Command, on_message
@@ -23,7 +23,7 @@ class SensorReadingDTOTests(SimpleTestCase):
                     SensorReadingDTO.from_json(payload)
 
 
-class MQTTWorkerTests(SimpleTestCase):
+class MQTTWorkerTests(TestCase):
     @override_settings(CRITICAL_TEMPERATURE_THRESHOLD=8.0)
     @patch("core.commands.run_mqtt.high_temperature_detected.send")
     def test_on_message_emits_temperature_signal_above_threshold(self, signal_send):

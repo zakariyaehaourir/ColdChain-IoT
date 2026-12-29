@@ -1,15 +1,23 @@
 from abc import ABC, abstractmethod
 from typing import List
 
+from django.conf import settings
+
+
 class OperatorEmailProvider(ABC):
     """Interface for retrieving operator email addresses."""
-    
+
     @abstractmethod
     def get_operator_emails(self) -> List[str]:
         pass
 
+
 class MockOperatorEmailProvider(OperatorEmailProvider):
-    """Temporary mock implementation until the operator system is ready."""
-    
+    """Temporary implementation until the operator system is ready.
+
+    Recipients are configured through the ALERT_RECIPIENT_EMAILS environment
+    variable instead of being hard-coded in the source code.
+    """
+
     def get_operator_emails(self) -> List[str]:
-        return ["chwayhaourir@gmail.com" , "mbch33255@gmail.com" , "taikprod119.d@gmail.com" , "eljaadyy@gmail.com"]
+        return list(settings.ALERT_RECIPIENT_EMAILS)
