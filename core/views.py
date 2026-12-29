@@ -41,6 +41,67 @@ def home_view(request):
     return render(request, "dashboard.html", context)
 
 
+def incidents_list_view(request):
+    """Liste des incidents avec filtres et clôture."""
+    actor = get_actor(request)
+    if actor is None:
+        return _forbidden(
+            request,
+            "Accès opérateur ou administrateur requis.",
+        )
+
+    from core.permissions import is_admin, can_close_incident
+
+    # Filtres
+    status_filter = request.GET.get("status", "")
+    fridge_id = request.GET.get("fridge", "")
+    date_from = request.GET.get("date_from", "")
+    date_to = request.GET.get("date_to", "")
+
+    # Base queryset
+    incidents = Incident.objects.select_related("fridge", "acked_by")
+
+    # Filtrer par statut
+    if status_filter == "actif":
+        incidents = incidents.filter(ended_at__isnull=True)
+    elif status_filter == "cloture":
+        incidents = incidents.filter(ended_at__isnull=False)
+
+    # Filtrer par frigo
+    if fridge_id:
+        incidents = incidents.filter(fridge_id=fridge_id)
+
+    # Trier : actifs d'abord, puis par date de clôture
+    incidents = incidents.order_by(
+        "-ended_at__isnull",  # actif d'abord (ended_at IS NULL = 0, non actif = 1)
+        "-started_at",
+    )
+
+    # Filtres de frigos disponibles pour l'acteur
+    if is_admin(actor):
+        fridges = Fridge.objects.all()
+    elif actor is not None:
+        fridges = accessible_fridges(actor)
+    else:
+        fridges = Fridge.objects.none()
+
+    # Pagination simple (20 par page)
+    from django.core.paginator import Paginator
+    paginator = Paginator(incidents, 20)
+    page_number = request.GET.get("page")
+    page_obj = paginator.get_page(page_number)
+
+    context = {
+        "actor": actor,
+        "page_obj": page_obj,
+        "status_filter": status_filter,
+        "fridge_id": fridge_id,
+        "fridges": fridges,
+        "can_close_incident": can_close_incident,
+    }
+    return render(request, "incidents_list.html", context)
+
+
 def history_view(request):
     if get_actor(request) is None:
         return _forbidden(
@@ -231,3 +292,60 @@ def incident_ack_link_view(request, token):
         },
         status=status,
     )
+
+
+@require_http_methods(["GET", "POST"])
+def incident_detail_view(request, pk):
+    """Incident detail page with timeline and chat."""
+    incident = get_object_or_404(
+        Incident.objects.select_related("fridge", "acked_by"),
+        pk=pk,
+    )
+    actor = get_actor(request)
+
+    # Check permission: actor must be chain member or admin, or operator with link
+    if actor is None:
+        return _forbidden(request, "Accès opérateur ou administrateur requis.")
+
+    # For now, allow chain members and admins to view
+    from core.permissions import can_acknowledge, is_admin
+    if not can_acknowledge(actor, incident) and not is_admin(actor):
+        return _forbidden(request, "Vous n'êtes pas autorisé à consulter cet incident.")
+
+    # Get recent events for the timeline
+    events = incident.event_set.select_related("author").order_by("-created_at")[:50]
+
+    # Get recent messages (IncidentEvent with kind='message')
+    messages = incident.event_set.filter(kind="message").order_by("-created_at")[:20]
+
+    if request.method == "POST":
+        # Handle new message
+        from django import forms
+        class MessageForm(forms.Form):
+            message = forms.CharField(label="Message", widget=forms.Textarea(attrs={"rows": 3}))
+
+        form = MessageForm(request.POST)
+        if form.is_valid():
+            message_text = form.cleaned_data["message"]
+            # Create event
+            IncidentEvent.objects.create(
+                incident=incident,
+                kind="message",
+                author=actor,
+                body=message_text,
+                metadata={},
+            )
+            # Redirect to same page to avoid double submit
+            return redirect("incident-detail", pk=incident.pk)
+    else:
+        form = None
+
+    context = {
+        "incident": incident,
+        "fridge": incident.fridge,
+        "actor": actor,
+        "events": events,
+        "messages": messages,
+        "form": form,
+    }
+    return render(request, "incident_detail.html", context)

@@ -4,8 +4,10 @@ from core.api import MeasurementIngestView
 from core.views import (
     history_view,
     home_view,
+    incidents_list_view,
     incident_ack_link_view,
     incident_ack_view,
+    incident_detail_view,
     operator_access_view,
     test_json_view,
 )
@@ -22,6 +24,16 @@ urlpatterns = [
         "incidents/<int:pk>/ack/",
         incident_ack_view,
         name="incident-ack",
+    ),
+    path(
+        "incidents/",
+        incidents_list_view,
+        name="incidents-list",
+    ),
+    path(
+        "incidents/<int:pk>/",
+        incident_detail_view,
+        name="incident-detail",
     ),
     path(
         "ack/<str:token>/",

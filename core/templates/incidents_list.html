@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}Liste des incidents | ColdChain{% endblock %}
+{% block heading %}Liste des incidents{% endblock %}
+
+{% block content %}
+<section class="mx-auto w-full max-w-7xl px-4 py-6">
+    <div class="mb-6">
+        <h2 class="text-2xl font-bold text-slate-900">Liste des incidents</h2>
+        <p class="text-slate-500">Vue d'ensemble des incidents avec filtres et statut de clôture.</p>
+    </div>
+
+    {% comment %--- Formulaire de filtres ---%}
+    <div class="grid grid-cols-2 gap-4 mb-4">
+        <div>
+            <label class="block text-sm font-medium text-slate-700 mb-2">Statut</label>
+            <select name="status" class="rounded border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500 w-full">
+                <option value="">Tous</option>
+                <option value="actif" {% if status_filter == "actif" %}selected{% endif %}>Actif</option>
+                <option value="cloture" {% if status_filter == "cloture" %}selected{% endif %}>Clôturé</option>
+            </select>
+        </div>
+        <div>
+            <label class="block text-sm font-medium text-slate-700 mb-2">Frigo</label>
+            <select name="fridge" class="rounded border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500 w-full">
+                <option value="">Tous</option>
+                {% for fridge in fridges %}
+                <option value="{{ fridge.pk }}" {% if fridge_id == fridge.pk|stringformat:"s" %}selected{% endif %}>
+                    {{ fridge.name }}{% if fridge.location %} ({{ fridge.location }}){% endif %}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+
+    {% comment %--- Tableau des incidents ---%}
+    <div class="overflow-x-auto rounded border border-slate-200">
+        <table class="min-w-full bg-white">
+            <thead>
+                <tr class="text-left text-sm text-slate-600">
+                    <th>Incident</th>
+                    <th>Frigo</th>
+                    <th>Type</th>
+                    <th>Début</th>
+                    <th>Niveau</th>
+                    <th>Clôture</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for incident in page_obj %}
+                <tr class="border-b{% if not forloop.last %} border-gray-200{% endif %}">
+                    <td class>
+                        <a href="{% url 'incident-detail' incident.pk %}" class="text-sky-600 hover:underline">
+                            {{ incident.id }}
+                        </a>
+                    </td>
+                    <td>{{ incident.fridge.name }}{% if incident.fridge.location %} ({{ incident.fridge.location }}){% endif %}</td>
+                    <td>{{ incident.get_type_display }}</td>
+                    <td>
+                        {% if incident.started_at %}
+                        {{ incident.started_at|date:"d/m H:i" }}
+                        {% else %}
+                        En cours
+                        {% endif %}
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if incident.current_level %}
+                        N{{ incident.current_level }}{% if incident.current_level == 1 %} (N1){% endif %}{% if incident.current_level == 2 %} (N1+N2){% endif %}{% if incident.current_level == 3 %} (N1+N2+N3){% endif %}
+                        {% else %}
+                        En plage
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if incident.ended_at %}
+                        {{ incident.ended_at|date:"d/m H:i" }}
+                        {% else %}
+                        En cours
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if incident.can_close_incident|default:false %}
+                        <a href="{% url 'incident-close' incident.pk %}" class="text-amber-600 hover:underline">Clôturer</a>
+                        {% else %}
+                        <span class="text-slate-400">Non clos</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a href="{% url 'incident-detail' incident.pk %}" class="text-slate-500 hover:underline">Détail</a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center text-slate-500">Aucun incident</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% comment %--- Pagination ---%}
+    {% if page_obj.has_other_pages %}
+    <nav class="mt-4">
+        <ul class="flex justify-between">
+            {% if page_obj.has_previous %}
+            <li>
+                <a href="?page={{ page_obj.previous_page_number }}&status={{ status_filter }}&fridge={{ fridge_id }}" class="px-3 py-1 rounded border border-slate-300 text-sm">Précédent</a>
+            </li>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <li>
+                <a href="?page={{ page_obj.next_page_number }}&status={{ status_filter }}&fridge={{ fridge_id }}" class="px-3 py-1 rounded border border-slate-300 text-suivant">Suivant</a>
+            </li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
+</section>
