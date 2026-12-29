@@ -101,8 +101,7 @@ jobs:
           IMAGE: ${{ needs.publish.outputs.image }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
-          # TODO (future): pull the published image on the production server
-          # once DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY are configured.
+
           echo "Image à déployer : ${IMAGE}:sha-${SOURCE_SHA}"
           if [ -z "${DEPLOY_HOST}" ]; then
             echo "::notice title=Déploiement serveur non configuré::L'image est publiée sur GHCR. Renseigner les secrets de l'environnement 'production' pour brancher le déploiement."
