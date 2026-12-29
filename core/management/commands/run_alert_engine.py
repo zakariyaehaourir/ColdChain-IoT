@@ -54,6 +54,9 @@ class Command(BaseCommand):
         self.stdout.write(
             f"[{result.at:%d/%m/%Y %H:%M:%S}] tick: "
             f"{result.opened_count} incident(s) hors ligne ouvert(s), "
-            f"{result.notifications_sent} notification(s) envoyée(s), "
+            f"{result.escalation_cycles} cycle(s) d'escalade, "
+            f"{result.thresholds_triggered} seuil(s) atteint(s), "
+            f"{result.notifications_enqueued} notification(s) enfilée(s), "
+            f"{result.notifications_sent} envoyée(s), "
             f"{result.notifications_failed} échouée(s)."
         )

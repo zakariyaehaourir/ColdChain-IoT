@@ -75,18 +75,23 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - DTO : `NotificationRequest` et `DeliveryResult` dans `core/dto.py`.
 - Ancien package `core/services/alerts/` et `AlertDispatchError` supprimés (remplacés par les canaux).
 
-### Worker d'alertes (CC-06/CC-07)
-- `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened, notifications_processed, notifications_sent, notifications_failed)` ; appelle `IncidentService.detect_offline` puis `NotificationDispatcher.dispatch_pending`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
-- Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick (incidents hors ligne, notifications envoyées/échouées).
+### Escalade et acquittement (CC-08)
+- `EscalationPolicy` (ABC) + `ThreeLevelEscalationPolicy` (`core/services/escalation/policy.py`) : décision pure `plan(incident, now) -> EscalationPlan(reminder_due, target_level, next_alert_at, thresholds)`. Cadence validée : N1 à T0, N1+N2 à +20 min, N1+N2+N3 à +40 min, puis toutes les 20 min à N1+N2+N3 jusqu'au retour en plage ; pas de rattrapage en rafale si un tick est en retard (saut direct au niveau courant, grille `started_at + 20 min × n`).
+- Paliers d'excursion TEMP uniquement (`THRESHOLD_SPECS`) : 5 h, 8 h, 10 h — une seule fois chacun (`Incident.alerted_5h_at`, `alerted_8h_at`, `alerted_10h_at`), alerte tous les niveaux ; 10 h pose `compromised_at` (`incident.is_compromised`). OFFLINE/SENSOR : relances seulement, aucun palier. Un seuil et une relance sur le même tick ne créent qu'une seule tournée de notifications.
+- `EscalationService` (`core/services/escalation/service.py`) : `process_due(now) -> EscalationSummary(at, incidents_processed, reminders, thresholds, notifications_enqueued)` ; parcourt les incidents actifs (`ended_at__isnull=True`), enfile via `NotificationDispatcher.enqueue_for_recipients` une ligne par opérateur de la chaîne (`EscalationChain` du frigo) et par canal, incrémente `current_level`, avance `next_alert_at`, écrit `IncidentEvent` (`ESCALATED`, `THRESHOLD_5H/8H/10H`) et `EventLog` (`incident_escalated`, `incident_threshold_reached`). `counts_by_operator(incident)` agrège les tours d'alerte par opérateur/niveau (N1×3, N2×2, N3×1).
+- `IncidentAcknowledgementService` / `acknowledge_incident(incident, user, now=None)` (`core/services/escalation/ack.py`) : autorise un membre de la chaîne du frigo ou un admin (`Profile.Role.ADMIN`/superuser), sinon `AckNotAllowedError` (`core/Exceptions/escalation_exceptions.py`). Premier acquittement seulement (`acked_by`/`acked_at`), crée `IncidentEvent` `ACK` et `EventLog` `incident_acked`. **L'acquittement n'arrête ni les relances ni l'escalade** (aucun changement de `next_alert_at`/`current_level`).
+
+### Worker d'alertes (CC-06/CC-07/CC-08)
+- `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened, escalation_cycles, thresholds_triggered, notifications_enqueued, notifications_processed, notifications_sent, notifications_failed)` ; ordre du tick : `IncidentService.detect_offline` → `EscalationService.process_due` → `NotificationDispatcher.dispatch_pending`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
+- Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick (incidents hors ligne, cycles d'escalade, seuils, notifications enfilées/envoyées/échouées).
 - Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
-- Le moteur est le point d'extension prévu pour l'escalade (CC-08) : création des notifications via `NotificationDispatcher`.
 
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`), pages legacy. 123 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), pages legacy. 150 tests verts.
 
 ### Dettes connues
 - Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).
-- Aucune notification n'est encore enfilée automatiquement à l'ouverture/escalade d'incident : l'escalade 3 niveaux (CC-08) appellera `NotificationDispatcher`.
+- Acquittement pas encore exposé en HTTP/web/mobile (endpoint + lien signé : CC-09) ; UI incident/chat en CC-13.
 - Clé API des nœuds pas encore générée/affichée depuis l'admin (CC-17).
 
 ---
