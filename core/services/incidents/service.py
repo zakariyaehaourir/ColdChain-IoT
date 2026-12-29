@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from core.models import EventLog, Fridge, Incident, IncidentEvent, Measurement
+from core.models import Device, EventLog, Fridge, Incident, IncidentEvent, Measurement
 from core.services.incidents.excursion import ExcursionCalculator
 from core.services.incidents.rules import IncidentRule, default_rules
 
@@ -83,15 +83,17 @@ class IncidentService:
             )
             for rule in time_rules:
                 if rule.triggers_at(fridge, last_measurement_at, now):
-                    opened.append(
-                        self._open_incident(
-                            fridge,
-                            rule,
-                            now,
-                            measurement=None,
-                            last_measurement_at=last_measurement_at,
-                        )
+                    incident = self._open_incident(
+                        fridge,
+                        rule,
+                        now,
+                        measurement=None,
+                        last_measurement_at=last_measurement_at,
                     )
+                    Device.objects.filter(fridge=fridge).update(
+                        status=Device.Status.OFFLINE
+                    )
+                    opened.append(incident)
                     break
         return opened
 

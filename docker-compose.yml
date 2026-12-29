@@ -47,6 +47,23 @@ services:
     networks:
       - iot_network
 
+  # Worker moteur d'alertes (hors ligne, escalade, notifications)
+  alert_engine:
+    build:
+      context: .
+      dockerfile: ./infra/Dockerfile
+    container_name: django_alert_engine
+    command: python manage.py run_alert_engine
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    depends_on:
+      - web
+    restart: unless-stopped
+    networks:
+      - iot_network
+
 networks:
   iot_network:
     driver: bridge

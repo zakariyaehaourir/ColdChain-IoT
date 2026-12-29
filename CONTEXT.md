@@ -68,12 +68,17 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - `IncidentService` (`core/services/incidents/service.py`) : injection par constructeur (règles, horloge, `ExcursionCalculator`). `evaluate_measurement(measurement, now)` ouvre un incident (confirmation `fridge.confirm_after` mesures consécutives), rattache les mesures suivantes, ou termine l'incident au retour en plage / `sensor_ok=true` / mesure suivante pour OFFLINE (et peut immédiatement ouvrir un autre incident sur la même mesure). `detect_offline(now)` ouvre les incidents OFFLINE (appelé par le worker en CC-06). `excursion_duration(incident, now)` : durée pour TEMP seulement, 0 pour les autres types. Chaque ouverture/clôture crée un `IncidentEvent` et une entrée `EventLog`.
 - Stratégies d'alerte e-mail/Telegram existantes (`core/services/alerts/`) encore présentes mais plus déclenchées par signal/thread ; elles seront refactorées derrière `NotificationChannel` en CC-07.
 
+### Worker d'alertes (CC-06)
+- `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened)` ; appelle `IncidentService.detect_offline`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
+- Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick.
+- Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
+- Le moteur est le point d'extension prévu pour l'escalade et les notifications (CC-07/CC-08).
+
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), pages legacy, e-mail. 90 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), pages legacy, e-mail. 96 tests verts.
 
 ### Dettes connues
 - Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).
-- `detect_offline` pas encore planifié par un worker (CC-06).
 - Stratégies e-mail/Telegram pas encore branchées au moteur d'incidents (CC-07/CC-08).
 - Clé API des nœuds pas encore générée/affichée depuis l'admin (CC-17).
 
