@@ -158,7 +158,11 @@ NOTIFICATION_CHANNELS = {
     "email": "core.channels.email.EmailChannel",
     "telegram": "core.channels.telegram.TelegramChannel",
     "in_app": "core.channels.in_app.InAppChannel",
+    "ntfy": "core.channels.ntfy.NtfyChannel",
 }
+# ntfy server and optional access token (Bearer)
+NTFY_BASE_URL = env("NTFY_BASE_URL", default="https://ntfy.sh")
+NTFY_ACCESS_TOKEN = env("NTFY_ACCESS_TOKEN", default="")
 NOTIFICATION_MAX_ATTEMPTS = env.int("NOTIFICATION_MAX_ATTEMPTS", default=5)
 MQTT_BROKER_HOST = env("MQTT_BROKER_HOST", default="localhost")
 MQTT_BROKER_PORT = env.int("MQTT_BROKER_PORT", default=1883)

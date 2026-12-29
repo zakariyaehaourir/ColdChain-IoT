@@ -73,6 +73,7 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - `NotificationChannel` (ABC, `core/channels/base.py`) : `send(NotificationRequest) -> DeliveryResult` ; un canal retourne un échec (`DeliveryResult.failure`) sans lever d'exception.
 - `ChannelRegistry` (`core/channels/registry.py`) : charge les canaux depuis `settings.NOTIFICATION_CHANNELS` (chemins pointés) ; ajouter un canal = nouvelle classe + entrée settings + test, sans modifier dispatcher/moteur. Rejette chemin invalide, classe abstraite, mauvaise classe ou `name` incohérent.
 - Canaux MVP : `EmailChannel` (SMTP, template `temperature_alert.html` + bannière conservés, destinataire = utilisateur de la `Notification`, opt-out `Profile.receives_email`), `TelegramChannel` (Bot API, `chat_id` de la requête sinon `TELEGRAM_CHAT_ID`), `InAppChannel` (ajoute un `IncidentEvent` `NOTIFICATION_SENT` à la timeline).
+- Canal plugin (CC-10) : `NtfyChannel` (`core/channels/ntfy.py`, `name="ntfy"`), enregistré uniquement via `NOTIFICATION_CHANNELS` — **aucune modification du dispatcher ni du moteur**. Publie en JSON sur l'API HTTP ntfy (`NTFY_BASE_URL`, défaut `https://ntfy.sh`, `NTFY_ACCESS_TOKEN` optionnel en Bearer), topic lu depuis `Profile.ntfy_topic` du destinataire (échec propre si absent/invalide), priorité 3/4/5 selon N1/N2/N3, action `view` « Je prends en charge » vers le lien signé `ack_url` ; statut/erreur enregistrés dans l'outbox comme tout canal.
 - `NotificationDispatcher` (`core/services/dispatcher.py`) : écrit l'outbox (`enqueue`, `enqueue_for_recipients` : une ligne PENDING par destinataire et canal, e-mail ignoré si opt-out) ; `dispatch_pending(now, limit)` envoie les lignes PENDING et retente les FAILED jusqu'à `NOTIFICATION_MAX_ATTEMPTS` (défaut 5, colonne `Notification.attempts`), enregistre `SENT`/`FAILED`, `sent_at`, `error`. Requête `NotificationRequest` construite depuis l'incident, la dernière température, le destinataire et l'horloge.
 - DTO : `NotificationRequest` et `DeliveryResult` dans `core/dto.py`.
 - Ancien package `core/services/alerts/` et `AlertDispatchError` supprimés (remplacés par les canaux).
@@ -95,7 +96,7 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
 
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), pages legacy. 171 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`, `test_ntfy.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), pages legacy. 181 tests verts.
 
 ### Dettes connues
 - Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).

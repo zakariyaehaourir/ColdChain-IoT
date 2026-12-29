@@ -84,7 +84,10 @@ class ChannelContractTests(TestCase):
     def test_default_channels_are_registered_and_implement_interface(self):
         registry = ChannelRegistry()
 
-        self.assertEqual(registry.names(), ("email", "telegram", "in_app"))
+        self.assertEqual(
+            registry.names(),
+            ("email", "telegram", "in_app", "ntfy"),
+        )
         for name in registry.names():
             self.assertIsInstance(registry.get(name), NotificationChannel)
         self.assertTrue(registry.has("email"))
