@@ -14,7 +14,6 @@ from core.models import (
 from core.services.device_keys import ApiKeyService
 from core.services.incidents import (
     ExcursionCalculator,
-    HumidityRule,
     IncidentService,
     OfflineRule,
     SensorRule,
@@ -72,43 +71,6 @@ class TemperatureRuleTests(TestCase):
         self.assertFalse(
             self.rule.is_resolved_by(self.fridge, self.measurement(4.0, sensor_ok=False))
         )
-
-
-class HumidityRuleTests(TestCase):
-    def setUp(self):
-        self.rule = HumidityRule()
-
-    def measurement(self, humidity):
-        return Measurement(humidity=humidity, sensor_ok=True)
-
-    def test_does_not_trigger_when_bounds_are_not_configured(self):
-        fridge = Fridge(name="Sans seuils humidité")
-
-        self.assertFalse(
-            self.rule.triggers_on_measurement(fridge, self.measurement(99.0))
-        )
-
-    def test_triggers_outside_configured_bounds(self):
-        fridge = Fridge(name="Frigo", hum_min=30.0, hum_max=70.0)
-
-        self.assertTrue(self.rule.triggers_on_measurement(fridge, self.measurement(29.9)))
-        self.assertTrue(self.rule.triggers_on_measurement(fridge, self.measurement(70.1)))
-        self.assertFalse(self.rule.triggers_on_measurement(fridge, self.measurement(30.0)))
-        self.assertFalse(self.rule.triggers_on_measurement(fridge, self.measurement(70.0)))
-        self.assertFalse(self.rule.triggers_on_measurement(fridge, self.measurement(None)))
-
-    def test_supports_one_sided_bound(self):
-        fridge = Fridge(name="Frigo", hum_max=60.0)
-
-        self.assertTrue(self.rule.triggers_on_measurement(fridge, self.measurement(61.0)))
-        self.assertFalse(self.rule.triggers_on_measurement(fridge, self.measurement(10.0)))
-
-    def test_resolves_when_back_in_range(self):
-        fridge = Fridge(name="Frigo", hum_min=30.0, hum_max=70.0)
-
-        self.assertTrue(self.rule.is_resolved_by(fridge, self.measurement(50.0)))
-        self.assertFalse(self.rule.is_resolved_by(fridge, self.measurement(80.0)))
-        self.assertFalse(self.rule.is_resolved_by(fridge, self.measurement(None)))
 
 
 class SensorRuleTests(TestCase):
@@ -218,18 +180,21 @@ class IncidentOpeningTests(IncidentServiceTestCase):
 
         self.assertEqual(incident.type, Incident.Type.TEMP)
 
-    def test_humidity_out_of_range_opens_humidity_incident(self):
+    def test_humidity_out_of_range_does_not_open_incident(self):
         incident = self.evaluate(temperature=4.0, humidity=85.0)
 
-        self.assertEqual(incident.type, Incident.Type.HUMIDITY)
-
-    def test_humidity_not_monitored_when_bounds_are_unset(self):
-        fridge = Fridge.objects.create(name="Frigo B")
-        device = Device.objects.create(device_id="DEV-B", fridge=fridge)
-
-        incident = self.evaluate(fridge=fridge, device=device, temperature=4.0, humidity=99.0)
-
         self.assertIsNone(incident)
+        self.assertEqual(Incident.objects.count(), 0)
+
+    def test_default_rules_do_not_include_humidity(self):
+        self.assertEqual(
+            [rule.incident_type for rule in self.service.rules],
+            [
+                Incident.Type.SENSOR,
+                Incident.Type.TEMP,
+                Incident.Type.OFFLINE,
+            ],
+        )
 
     def test_sensor_not_ok_has_priority_and_opens_sensor_incident(self):
         incident = self.evaluate(temperature=20.0, humidity=95.0, sensor_ok=False)
@@ -443,15 +408,6 @@ class ExcursionTests(IncidentServiceTestCase):
         self.assertEqual(
             self.service.excursion_duration(incident),
             timedelta(hours=1),
-        )
-
-    def test_humidity_excursion_is_counted(self):
-        incident = self.evaluate(temperature=4.0, humidity=80.0)
-        self.clock.advance(minutes=30)
-
-        self.assertEqual(
-            self.service.excursion_duration(incident),
-            timedelta(minutes=30),
         )
 
     def test_offline_and_sensor_incidents_are_not_counted(self):

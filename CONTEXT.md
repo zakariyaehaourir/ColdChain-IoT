@@ -64,8 +64,8 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - L'ancien endpoint `/sensors/`, le signal `high_temperature_detected`, `core/receivers.py`, `core/signals.py` et `config/serializers.py` sont supprimés (CC-05).
 
 ### Incidents (CC-05)
-- `core/services/incidents/rules.py` : interface `IncidentRule` (ABC) + règles `SensorRule`, `TemperatureRule`, `HumidityRule` (bornes optionnelles), `OfflineRule` (`triggers_at`, `is_time_based`). Ordre de priorité : SENSOR > TEMP > HUMIDITY.
-- `IncidentService` (`core/services/incidents/service.py`) : injection par constructeur (règles, horloge, `ExcursionCalculator`). `evaluate_measurement(measurement, now)` ouvre un incident (confirmation `fridge.confirm_after` mesures consécutives), rattache les mesures suivantes, ou termine l'incident au retour en plage / `sensor_ok=true` / mesure suivante pour OFFLINE (et peut immédiatement ouvrir un autre incident sur la même mesure). `detect_offline(now)` ouvre les incidents OFFLINE (appelé par le worker en CC-06). `excursion_duration(incident, now)` : durée pour TEMP/HUMIDITY seulement, 0 pour OFFLINE/SENSOR. Chaque ouverture/clôture crée un `IncidentEvent` et une entrée `EventLog`.
+- `core/services/incidents/rules.py` : interface `IncidentRule` (ABC) + règles actives `SensorRule`, `TemperatureRule`, `OfflineRule` (`triggers_at`, `is_time_based`). L'humidité est mesurée/affichée/historisée mais **ne déclenche aucun incident ni alerte** (décision utilisateur). Ordre de priorité : SENSOR > TEMP.
+- `IncidentService` (`core/services/incidents/service.py`) : injection par constructeur (règles, horloge, `ExcursionCalculator`). `evaluate_measurement(measurement, now)` ouvre un incident (confirmation `fridge.confirm_after` mesures consécutives), rattache les mesures suivantes, ou termine l'incident au retour en plage / `sensor_ok=true` / mesure suivante pour OFFLINE (et peut immédiatement ouvrir un autre incident sur la même mesure). `detect_offline(now)` ouvre les incidents OFFLINE (appelé par le worker en CC-06). `excursion_duration(incident, now)` : durée pour TEMP seulement, 0 pour les autres types. Chaque ouverture/clôture crée un `IncidentEvent` et une entrée `EventLog`.
 - Stratégies d'alerte e-mail/Telegram existantes (`core/services/alerts/`) encore présentes mais plus déclenchées par signal/thread ; elles seront refactorées derrière `NotificationChannel` en CC-07.
 
 ### Tests actuels
@@ -88,11 +88,11 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - L'horodatage (`received_at`) est posé par le serveur. `sensor_ok=false` est accepté et signalé (incident capteur). Clé nœud invalide rejetée.
 
 ### 4.2 Incidents
-- Types : `TEMP`, `HUMIDITY`, `SENSOR`, `OFFLINE`.
-- Ouverture : mesure hors plage (seuils du frigo), `sensor_ok=false`, ou aucune mesure depuis 45 min (`offline_after`, réglable). Option par frigo : n'ouvrir qu'après N mesures consécutives (défaut 1, réglable à 2).
+- Types actifs : `TEMP`, `SENSOR` (capteur défaillant `sensor_ok=false`), `OFFLINE` (aucune mesure reçue depuis 45 min). `HUMIDITY` reste une valeur d'énumération pour extensibilité mais **aucune règle/alerte humidité n'est active**.
+- Ouverture : température hors `temp_min/temp_max` du frigo, `sensor_ok=false`, ou aucune mesure depuis `offline_after_min` (45 min par défaut). Option par frigo : n'ouvrir qu'après N mesures consécutives (défaut 1, réglable à 2).
 - **Un seul incident actif par frigo** (contrainte en base). Les mesures suivantes s'y rattachent.
 - Retour en plage (ou mesure suivante pour OFFLINE, `sensor_ok=true` pour SENSOR) → `ended_at` automatique. Clôture administrative avec commentaire par N2/admin pour l'historique.
-- **Excursion** : durée cumulée hors plage, **uniquement pour TEMP et HUMIDITY pour l'instant** (OFFLINE/SENSOR non comptés dans l'excursion). Affichage live + compte à rebours vers 10 h. Paliers 5 h / 8 h / 10 h ; à 10 h incident marqué « réactifs compromis ».
+- **Excursion** : durée cumulée hors plage, **uniquement pour TEMP** (OFFLINE/SENSOR non comptés dans l'excursion). Affichage live + compte à rebours vers 10 h. Paliers 5 h / 8 h / 10 h ; à 10 h incident marqué « réactifs compromis ».
 
 ### 4.3 Escalade et acquittement (validé)
 - Un cycle de relance toutes les **20 minutes** tant que l'incident est actif, même si un opérateur a acquitté :

@@ -1,6 +1,5 @@
 from .excursion import ExcursionCalculator
 from .rules import (
-    HumidityRule,
     IncidentRule,
     OfflineRule,
     SensorRule,
@@ -11,7 +10,6 @@ from .service import IncidentService
 
 __all__ = [
     "ExcursionCalculator",
-    "HumidityRule",
     "IncidentRule",
     "IncidentService",
     "OfflineRule",

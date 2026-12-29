@@ -4,11 +4,11 @@ from django.utils import timezone
 
 from core.models import Incident
 
-EXCURSION_INCIDENT_TYPES = frozenset({Incident.Type.TEMP, Incident.Type.HUMIDITY})
+EXCURSION_INCIDENT_TYPES = frozenset({Incident.Type.TEMP})
 
 
 class ExcursionCalculator:
-    """Computes excursion duration for TEMP/HUMIDITY incidents only.
+    """Computes excursion duration for TEMP incidents only.
 
     OFFLINE and SENSOR incidents are not counted in the excursion counter.
     """

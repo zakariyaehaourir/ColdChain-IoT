@@ -58,32 +58,6 @@ class TemperatureRule(IncidentRule):
         return fridge.temp_min <= measurement.temperature <= fridge.temp_max
 
 
-class HumidityRule(IncidentRule):
-    incident_type = Incident.Type.HUMIDITY
-
-    def triggers_on_measurement(self, fridge: Fridge, measurement: Measurement) -> bool:
-        if not measurement.sensor_ok or measurement.humidity is None:
-            return False
-        if not self._is_configured(fridge):
-            return False
-        if fridge.hum_min is not None and measurement.humidity < fridge.hum_min:
-            return True
-        return fridge.hum_max is not None and measurement.humidity > fridge.hum_max
-
-    def is_resolved_by(self, fridge: Fridge, measurement: Measurement) -> bool:
-        if not measurement.sensor_ok or measurement.humidity is None:
-            return False
-        if not self._is_configured(fridge):
-            return True
-        if fridge.hum_min is not None and measurement.humidity < fridge.hum_min:
-            return False
-        return not (fridge.hum_max is not None and measurement.humidity > fridge.hum_max)
-
-    @staticmethod
-    def _is_configured(fridge: Fridge) -> bool:
-        return fridge.hum_min is not None or fridge.hum_max is not None
-
-
 class OfflineRule(IncidentRule):
     incident_type = Incident.Type.OFFLINE
 
@@ -110,5 +84,8 @@ class OfflineRule(IncidentRule):
 
 
 def default_rules() -> tuple[IncidentRule, ...]:
-    """Ordered rule set: priority when several conditions occur at once."""
-    return (SensorRule(), TemperatureRule(), HumidityRule(), OfflineRule())
+    """Active rule set: temperature and sensor alerts, plus offline detection.
+
+    Humidity is collected and displayed but does not trigger incidents.
+    """
+    return (SensorRule(), TemperatureRule(), OfflineRule())
