@@ -43,7 +43,8 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - Firmware ESP8266 (`firmware/sketch.ino`) : lit DHT11 et publie sur MQTT `coldchain/sensors` le payload `{"temp":…,"hum":…}`.
 
 ### Modèle actuel
-- `core.models.FridgeSensor` uniquement : `temp`, `hum`, `dt`. Pas de frigo, nœud, utilisateur, incident, notification, rôle.
+- `core.models.FridgeSensor` (legacy : `temp`, `hum`, `dt`) est encore utilisé par l'ingestion MQTT et les anciennes pages tant que CC-04/CC-05 ne basculent pas sur le nouveau domaine.
+- Modèles cible créés (CC-02) : `Profile`, `Fridge`, `Device`, `EscalationChain`, `Measurement`, `Incident`, `IncidentEvent`, `Notification`, `EventLog`, avec contraintes (un seul incident actif par frigo, niveaux 1–3, index mesure). Les lignes existantes de `FridgeSensor` ont été copiées vers `Measurement` (frigo « Frigo laboratoire (migré) », nœud `FRIGO-LAB-01`). L'ancienne table sera supprimée quand l'ingestion utilisera le nouveau domaine.
 
 ### Endpoints et pages actuels
 | Méthode | Route | Rôle actuel |
