@@ -27,7 +27,7 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - **Backend + UI : Django fullstack** (vues Django + templates + Django REST Framework pour les endpoints JSON/ingestion). Pas de React, pas de SPA.
 - **Front : templates Django + Tailwind CSS v4 (CLI déjà en place) + CSS existant + JavaScript vanilla** (fetch/polling). Composants type shadcn reproduits en partials Django/Tailwind, sans dépendance React.
 - **Base : SQLite** (code compatible PostgreSQL via l'ORM).
-- **Auth UI : sessions Django** (login par e-mail). SimpleJWT réservé à d'éventuels clients API externes.
+- **Auth** : les **opérateurs n'ont pas de login/mot de passe** ; ils accèdent à l'application via un **lien personnel signé** (`/access/<token>/`, session opérateur sans `User` Django connecté). Seul l'**admin** utilise l'authentification Django via `/admin/` (backend e-mail `EmailBackend` + backend username Django). SimpleJWT réservé à d'éventuels clients API externes.
 - **Langue : français** — fuseau `Africa/Casablanca`.
 - **POO Python**, principes **SOLID**, design patterns, couplage faible, extensibilité par plugins.
 - **Un ticket = un commit/PR**, jamais tout le projet dans un seul commit.
@@ -51,7 +51,8 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 | --- | --- | --- |
 | GET | `/` | Vue test JSON (`test_json_view`) |
 | POST | `/api/measurements/` | Ingestion nœud (CC-04) : en-tête `X-Device-Key`, payload JSON `device_id`, `temperature`/`humidity` (ou `temp`/`hum`), `sensor_ok`, `firmware`. Réponses 201 / 400 / 401 / 404. Déclenche l'évaluation d'incident (CC-05) |
-| POST | `/incidents/<int:pk>/ack/` | Acquittement (CC-09) : session authentifiée requise, membre de la chaîne ou admin ; idempotent (premier acquittement conservé). JSON si `Accept: application/json` / `X-Requested-With`, sinon redirection `next` sûr ou `/app/` |
+| GET | `/access/<token>/` | Accès opérateur sans mot de passe (CC-11) : valide le lien signé personnel, ouvre une session opérateur scopée, redirige vers `next` sûr ou `/app/` ; 403 si lien invalide/expiré ou compte inactif |
+| POST | `/incidents/<int:pk>/ack/` | Acquittement (CC-09/CC-11) : acteur = utilisateur Django authentifié **ou opérateur en session par lien signé**, membre de la chaîne ou admin ; idempotent (premier acquittement conservé). JSON si `Accept: application/json` / `X-Requested-With`, sinon redirection `next` sûr ou `/app/` |
 | GET/POST | `/ack/<token>/` | Page mobile d'acquittement (CC-09) via lien signé, limité au destinataire du token, bouton « Je prends en charge » ; usage unique (premier ack conservé, page « déjà pris en charge » ensuite) ; 400 si lien invalide/expiré, 403 si non autorisé |
 | GET | `/app/` | Tableau de bord : dernier relevé unique + âge de la mesure |
 | GET | `/history/` | Historique : toutes les mesures, recherche côté client |
@@ -84,9 +85,16 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - `EscalationService` (`core/services/escalation/service.py`) : `process_due(now) -> EscalationSummary(at, incidents_processed, reminders, thresholds, notifications_enqueued)` ; parcourt les incidents actifs (`ended_at__isnull=True`), enfile via `NotificationDispatcher.enqueue_for_recipients` une ligne par opérateur de la chaîne (`EscalationChain` du frigo) et par canal, incrémente `current_level`, avance `next_alert_at`, écrit `IncidentEvent` (`ESCALATED`, `THRESHOLD_5H/8H/10H`) et `EventLog` (`incident_escalated`, `incident_threshold_reached`). `counts_by_operator(incident)` agrège les tours d'alerte par opérateur/niveau (N1×3, N2×2, N3×1).
 - `IncidentAcknowledgementService` / `acknowledge_incident(incident, user, now=None)` (`core/services/escalation/ack.py`) : autorise un membre de la chaîne du frigo ou un admin (`Profile.Role.ADMIN`/superuser), sinon `AckNotAllowedError` (`core/Exceptions/escalation_exceptions.py`). Premier acquittement seulement (`acked_by`/`acked_at`), crée `IncidentEvent` `ACK` et `EventLog` `incident_acked`. **L'acquittement n'arrête ni les relances ni l'escalade** (aucun changement de `next_alert_at`/`current_level`).
 
+### Accès opérateur sans login, rôles et permissions (CC-11)
+- **Opérateurs sans login** : pas de page de connexion ni de mot de passe opérateur. `OperatorAccessService` (`core/services/operator_access.py`) signe des liens personnels (`django.core.signing`, sel `coldchain.operator-access`, payload `{u, ts}`, validité `OPERATOR_LINK_MAX_AGE_SECONDS`, défaut 7 jours) ; `parse_token` lève `InvalidAccessTokenError` (signature/expiration) ; `build_path`/`build_url`. `GET /access/<token>/` (`operator_access_view`) ouvre une session opérateur (`SESSION_KEY="coldchain_operator_id"`, `cycle_key` + expiration) sans connecter de `User` Django ; redirige vers `next` sûr ou `/app/`. `get_session_operator(request)` résout l'opérateur actif ; `core/context_processors.py` expose `operator` aux templates.
+- **Admin** : authentification Django via `/admin/` (`EmailBackend` accepte aussi l'e-mail, `ModelBackend` garde le username ; `LOGIN_URL = "admin:login"`). Aucune route `/login/` ou `/logout/` opérateur.
+- `core/permissions.py` : `get_actor(request)` (utilisateur Django authentifié sinon opérateur en session), `is_admin(user)` (superuser ou `Profile.Role.ADMIN`), `chain_levels`, `can_view_fridge`, `can_acknowledge` (membre de la chaîne ou admin), `can_close_incident` (N2/N3 ou admin), `accessible_fridges(user)`. `IncidentAcknowledgementService.is_allowed` délègue à `can_acknowledge`.
+- Navigation `base.html` : menus Tableau de bord / Historique, bouton Administration réservé au staff, nom + rôle (utilisateur Django ou opérateur de session), pas de lien Connexion/Déconnexion opérateur. Page `403.html` + `handler403` (`permission_denied_view`), JSON si requête JSON.
+- Pages `/app/` et `/history/` exigent un acteur (`get_actor` : admin connecté ou opérateur en session par lien signé), sinon 403 `403.html` l'invitant à utiliser son lien personnel ; le filtrage par frigo accessible (`accessible_fridges`) arrive avec le dashboard CC-12.
+
 ### Acquittement web/mobile (CC-09)
 - `AckLinkService` (`core/services/ack_links.py`) : `make_token(incident, user=None, now=None)` signe (`django.core.signing`, sel `coldchain.incident-ack`, payload `{i, u, ts}`) ; `parse_token(token, now=None) -> AckToken(incident_id, user_id)` vérifie signature et âge (`ACK_LINK_MAX_AGE_SECONDS`, défaut 7 jours) sinon `InvalidAckTokenError` ; `build_path` / `build_url` (base `APP_BASE_URL`, défaut `http://localhost:8000`). Jeton lié au destinataire, usage unique de fait : une fois `acked_at` posé, le lien n'affiche plus que le reçu.
-- `POST /incidents/<int:pk>/ack/` (`incident_ack_view`) : session requise (403 anonyme), permissions portées par `IncidentAcknowledgementService` (403 `AckNotAllowedError`), idempotent (`already_acknowledged`), JSON ou redirection.
+- `POST /incidents/<int:pk>/ack/` (`incident_ack_view`) : acteur requis (`get_actor`, 403 sinon), permissions portées par `IncidentAcknowledgementService` (403 `AckNotAllowedError`), idempotent (`already_acknowledged`), JSON ou redirection.
 - Page mobile `GET/POST /ack/<token>/` (`incident_ack_link_view`) sur `incident_ack_link.html` : résumé frigo/incident, bouton POST « Je prends en charge » avec CSRF, acquittement au nom du destinataire du jeton (sans login, ou utilisateur connecté si jeton sans destinataire), affichage « déjà pris en charge » ensuite ; 400 lien invalide/expiré, 403 hors chaîne.
 - `NotificationRequest.ack_url` (CC-09) : `NotificationDispatcher.build_request` génère le lien signé par destinataire ; `EmailChannel` l'affiche dans le bouton du template et `TelegramChannel` l'ajoute en lien HTML.
 
@@ -96,11 +104,11 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
 
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`, `test_ntfy.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), pages legacy. 181 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`, `test_ntfy.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), accès opérateur sans login + rôles/permissions + admin (`test_auth.py`), pages legacy. 203 tests verts.
 
 ### Dettes connues
 - Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).
-- Auth/login applicatif et rôles/navigation pas encore en place (CC-11) : l'endpoint d'acquittement renvoie 403 aux anonymes en attendant la page de connexion ; UI incident/chat en CC-13.
+- UI incident/chat en CC-13 ; le dashboard CC-12 devra exposer le lien d'accès signé opérateur (`OperatorAccessService.build_url`/`build_path`) et filtrer les frigos par `accessible_fridges(actor)` ; pas encore de lien d'accès envoyé automatiquement dans les notifications.
 - Clé API des nœuds pas encore générée/affichée depuis l'admin (CC-17).
 
 ---

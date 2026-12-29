@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Accès refusé | ColdChain{% endblock %}
+{% block heading %}Accès refusé{% endblock %}
+
+{% block content %}
+<section class="mx-auto w-full max-w-2xl" aria-labelledby="forbidden-title">
+    <div class="rounded-xl border border-amber-200 bg-amber-50 p-6 text-amber-900" role="alert">
+        <h2 id="forbidden-title" class="text-lg font-semibold">Vous n'avez pas accès à cette ressource</h2>
+        <p class="mt-2 text-sm">
+            {{ detail|default:"Votre compte n'est pas autorisé à consulter ou modifier cette ressource." }}
+        </p>
+        <p class="mt-4 text-sm">
+            <a href="{% url 'home' %}" class="font-semibold underline">Retour au tableau de bord</a>
+        </p>
+    </div>
+</section>
+{% endblock %}

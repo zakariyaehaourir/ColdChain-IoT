@@ -30,7 +30,7 @@ SECRET_KEY = env('SECRET_KEY')
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool("DEBUG", default=False)
 
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "testserver"])
 
 
 # Application definition
@@ -69,6 +69,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "core.context_processors.operator_context",
             ],
         },
     },
@@ -88,9 +89,17 @@ DATABASES = {
 }
 
 
+# Authentication: admin uses Django admin (/admin/), operators use signed links.
+# The e-mail backend lets admins log in to /admin/ with their e-mail too.
+AUTHENTICATION_BACKENDS = [
+    "core.auth_backends.EmailBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+
+LOGIN_URL = "admin:login"
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
-
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
@@ -175,6 +184,11 @@ APP_BASE_URL = env("APP_BASE_URL", default="http://localhost:8000")
 # Validity of a signed acknowledgement link (seconds)
 ACK_LINK_MAX_AGE_SECONDS = env.int(
     "ACK_LINK_MAX_AGE_SECONDS",
+    default=7 * 24 * 3600,
+)
+# Validity of a signed password-less operator access link (seconds)
+OPERATOR_LINK_MAX_AGE_SECONDS = env.int(
+    "OPERATOR_LINK_MAX_AGE_SECONDS",
     default=7 * 24 * 3600,
 )
 LOGGING = {
