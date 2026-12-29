@@ -1,0 +1,189 @@
+# CONTEXT — Cold Chain Monitoring
+
+> Document de contexte du projet. **À relire avant toute session de code.**
+> À créer à la racine du dépôt sous le nom `CONTEXT.md` (le contenu ci-dessous est prêt à être copié tel quel).
+> Il distingue **l'existant réel du dépôt** de la **cible validée**. Le cahier des charges initial reste une source fonctionnelle, mais ses endpoints/technos ne décrivent pas l'existant.
+
+---
+
+## 1. Objectif du projet
+
+Surveiller les réfrigérateurs de laboratoire qui contiennent des réactifs devant rester entre **2 °C et 8 °C**. Au-delà de **10 heures cumulées hors plage**, les réactifs sont compromis.
+
+Le système :
+- reçoit en continu des mesures de température et d'humidité envoyées par des nœuds ESP8266 ;
+- détecte les sorties de plage, les capteurs défaillants et les nœuds hors ligne ;
+- ouvre un incident par frigo et alerte selon une **escalade à 3 niveaux** avec relances toutes les 20 minutes ;
+- enregistre chaque action dans une **timeline/chat interne** par incident ;
+- permet aux opérateurs de faire un **acquittement de réception** (« Je prends en charge ») dans le chat/application/mobile ;
+- fournit un tableau de bord multi-frigos, des graphiques, un historique, et une administration.
+
+Interface en français, responsive, utilisable sur téléphone. MVP d'abord, extensions ensuite.
+
+---
+
+## 2. Stack et contraintes
+
+- **Backend + UI : Django fullstack** (vues Django + templates + Django REST Framework pour les endpoints JSON/ingestion). Pas de React, pas de SPA.
+- **Front : templates Django + Tailwind CSS v4 (CLI déjà en place) + CSS existant + JavaScript vanilla** (fetch/polling). Composants type shadcn reproduits en partials Django/Tailwind, sans dépendance React.
+- **Base : SQLite** (code compatible PostgreSQL via l'ORM).
+- **Auth UI : sessions Django** (login par e-mail). SimpleJWT réservé à d'éventuels clients API externes.
+- **Langue : français** — fuseau `Africa/Casablanca`.
+- **POO Python**, principes **SOLID**, design patterns, couplage faible, extensibilité par plugins.
+- **Un ticket = un commit/PR**, jamais tout le projet dans un seul commit.
+
+---
+
+## 3. Existant réel du dépôt (à ne pas confondre avec la cible)
+
+### Stack et infra actuelles
+- Django 6.x, DRF, SQLite, `django-environ`, `paho-mqtt`, `requests`, `premailer`.
+- Tailwind v4 via `npm run build:css` (`core/static/core/css/tailwind.input.css` → `tailwind.css`).
+- Docker Compose : `mosquitto` (broker MQTT), `web` (Django), `mqtt_listener` (`python manage.py run_mqtt`).
+- Firmware ESP8266 (`firmware/sketch.ino`) : lit DHT11 et publie sur MQTT `coldchain/sensors` le payload `{"temp":…,"hum":…}`.
+
+### Modèle actuel
+- `core.models.FridgeSensor` uniquement : `temp`, `hum`, `dt`. Pas de frigo, nœud, utilisateur, incident, notification, rôle.
+
+### Endpoints et pages actuels
+| Méthode | Route | Rôle actuel |
+| --- | --- | --- |
+| GET | `/` | Vue test JSON (`test_json_view`) |
+| GET / POST | `/sensors/` | DRF `SensorListCreateView` : liste et création directe d'un `FridgeSensor`. Un POST au-dessus de `CRITICAL_TEMPERATURE_THRESHOLD` déclenche le signal d'alerte |
+| GET | `/app/` | Tableau de bord : dernier relevé unique + âge de la mesure |
+| GET | `/history/` | Historique : toutes les mesures, recherche côté client |
+| GET | `/admin/` | Admin Django |
+
+### Ingestion actuelle
+- `core/commands/run_mqtt.py` (réexporté par `core/management/commands/run_mqtt.py`) : écoute MQTT, parse via `SensorReadingDTO`, crée un `FridgeSensor`.
+- L'ancien endpoint `/sensors/` accepte aussi une création directe (utilisé par d'anciens tests).
+
+### Alertes actuelles (elles fonctionnent — base du MVP)
+- Signal `high_temperature_detected` → `core/receivers.py` → thread → `AlertStrategyFactory` → stratégies :
+  - `EmailAlertStrategy` : SMTP Gmail, template `temperature_alert.html`, bannière embarquée, destinataires via `MockOperatorEmailProvider` (liste en dur, modifiée localement non commitée) ;
+  - `TelegramAlertStrategy` : API Bot Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`).
+- Les stratégies implémentent `AlertStrategy` (`sendAlert(temperature)`), sans être encore reliées aux frigos, incidents ou chaînes d'escalade.
+
+### Tests actuels
+- `core/test/` : tests de l'ancien comportement (`/sensors/`, e-mail/Telegram). Ils seront réécrits quand l'ingestion et les canaux changeront.
+
+### Dettes connues
+- Templates avec caractères mal encodés (mojibake UTF-8).
+- Réglages/credentials en dur, `DEBUG=True`, timezone UTC, langue `en-us`.
+- `FridgeSensor.__str__` référence un champ `created_at` inexistant.
+- Modif locale non commitée dans `core/services/alerts/email_recipient_provider.py`.
+
+---
+
+## 4. Cible validée (décisions à respecter)
+
+### 4.1 Ingestion
+- Service unique d'ingestion, appelé par :
+  - `POST /api/measurements/` avec en-tête `X-Device-Key` (cible canonique) ;
+  - l'adaptateur MQTT existant (payload enrichi `device_id`/`sensor_ok` optionnels, nœud par défaut en fallback pour le firmware actuel).
+- L'horodatage (`received_at`) est posé par le serveur. `sensor_ok=false` est accepté et signalé (incident capteur). Clé nœud invalide rejetée.
+
+### 4.2 Incidents
+- Types : `TEMP`, `HUMIDITY`, `SENSOR`, `OFFLINE`.
+- Ouverture : mesure hors plage (seuils du frigo), `sensor_ok=false`, ou aucune mesure depuis 45 min (`offline_after`, réglable). Option par frigo : n'ouvrir qu'après N mesures consécutives (défaut 1, réglable à 2).
+- **Un seul incident actif par frigo** (contrainte en base). Les mesures suivantes s'y rattachent.
+- Retour en plage (ou mesure suivante pour OFFLINE, `sensor_ok=true` pour SENSOR) → `ended_at` automatique. Clôture administrative avec commentaire par N2/admin pour l'historique.
+- **Excursion** : durée cumulée hors plage, **uniquement pour TEMP et HUMIDITY pour l'instant** (OFFLINE/SENSOR non comptés dans l'excursion). Affichage live + compte à rebours vers 10 h. Paliers 5 h / 8 h / 10 h ; à 10 h incident marqué « réactifs compromis ».
+
+### 4.3 Escalade et acquittement (validé)
+- Un cycle de relance toutes les **20 minutes** tant que l'incident est actif, même si un opérateur a acquitté :
+  - `T0` : **N1** ;
+  - `T0 + 20 min` : **N1 + N2** ;
+  - `T0 + 40 min` : **N1 + N2 + N3** ;
+  - ensuite toutes les 20 min : **N1 + N2 + N3**.
+- Chaque niveau s'ajoute, **N1 reste notifié jusqu'à la fin** de l'incident.
+- **L'acquittement est un simple accusé de réception** : il enregistre qui a acquitté et quand, l'affiche dans la timeline/le chat, et **n'arrête ni les relances ni l'escalade**. Seul le retour en plage termine l'incident.
+- Un acquittement est idempotent (le premier fait foi) et accepté pour tout membre de la chaîne du frigo ou admin.
+- **Compteurs par incident et par opérateur** : ex. après 3 cycles, N1 ×3, N2 ×2, N3 ×1 ; déduits des lignes `Notification`.
+- Paliers 5 h / 8 h : alerte immédiate à tous les niveaux (une seule fois). 10 h : `compromised` + alerte.
+
+### 4.4 Canaux de notification (validé)
+- **MVP** : e-mail (déjà fonctionnel), **Telegram** (déjà fonctionnel) et **in-app** (chat/timeline de l'incident). Les stratégies e-mail/Telegram existantes sont conservées et refactorées derrière l'interface commune.
+- **Futur** : ntfy, SMS, appel vocal… ajoutés comme nouveaux canaux sans toucher au moteur d'escalade.
+- Chaque envoi est une ligne `Notification` (outbox) : destinataire, niveau, canal, statut, erreur. Un dispatcher envoie, le worker retente les échecs.
+
+### 4.5 Rôles et permissions
+- Rôle global sur `Profile` : `admin` / `operator`.
+- Les niveaux N1/N2/N3 sont portés par la **chaîne d'escalade du frigo** (`EscalationChain`), pas par le compte : un utilisateur peut être N1 sur un frigo et N2 sur un autre.
+- Admin : tout ; modifie seuils, frigos, nœuds, chaînes, utilisateurs, consulte le journal.
+- **Administration MVP via l'admin Django** : ajout des opérateurs, configuration des frigos/nœuds/chaînes/seuils et journal se font dans `/admin/` (pas de CRUD admin custom pour l'instant). Les opérateurs disposent de leur propre login applicatif (CC-11) pour le dashboard, les incidents, le chat et l'acquittement.
+- Membre de la chaîne : voit son frigo, ses graphiques/historique, peut acquitter et commenter.
+- Clôture : N2 (de la chaîne) ou admin.
+
+### 4.6 Chat interne et timeline
+- Une page par incident : fil unique mêlant événements système (ouverture, alerte envoyée, escalade, ack, palier, retour en plage, clôture) et messages des opérateurs.
+- Formulaire de message + bouton « Je prends en charge » inline sur chaque alerte et dans l'en-tête.
+- Rafraîchissement par polling (~10 s) en JS vanilla ; WebSockets plus tard si besoin.
+- Page mobile d'acquittement via lien signé à usage unique (`/ack/<token>/`).
+
+### 4.7 Notification / UI
+- Tableau de bord multi-frigos, détail frigo avec **2 graphiques séparés** (température, humidité), bande 2–8 °C, filtres 24 h/7 j/30 j/perso, historique paginé + export CSV, profil. L'administration passe par l'admin Django (pas de CRUD custom au MVP).
+- Bibliothèque de graphiques locale/vendorisée (pas de CDN obligatoire).
+
+### 4.8 Moteur d'exécution
+- Logique dans `core/services/` (pas de signaux ni de threads pour les alertes).
+- Ingestion : évaluation immédiate (ouverture/retour en plage) dans une transaction.
+- Worker : `manage.py run_alert_engine` (`--once` pour les tests, boucle 30–60 s sinon), service Docker `alert_engine`. Gère relances, escalade, paliers, hors ligne, retries. Chaque tick est idempotent.
+- Horloge injectée (`now`) dans les services pour des tests déterministes.
+
+---
+
+## 5. Architecture POO, SOLID et extensibilité
+
+### Couches
+- `core/models/` : persistance Django uniquement.
+- `core/services/` : orchestration applicative (`MeasurementIngestionService`, `IncidentService`, `AlertEngine`, `NotificationDispatcher`).
+- `core/domain/` (ou `core/services/…`) : règles et politiques pures, sans dépendance HTTP.
+- `core/channels/` : canaux de notification (plugins).
+- `core/views/` + `core/templates/` + `core/static/` : présentation.
+
+### Patterns imposés
+- **Strategy + ABC** : toute variation de comportement passe par une interface abstraite :
+  - `NotificationChannel` (ABC) : `channel` (nom), `send(request: NotificationRequest) -> DeliveryResult` ;
+  - `IncidentRule` (ABC) : détecte un type d'incident à partir d'une mesure/du temps ;
+  - `EscalationPolicy` (ABC) : calcule les destinataires/niveaux/échéance suivante pour un incident.
+- **Registry / Factory config-driven** : `ChannelRegistry` construit les canaux actifs depuis `settings.NOTIFICATION_CHANNELS` (chemins pointés vers les classes). **Ajouter un canal = créer une classe qui implémente `NotificationChannel` + l'enregistrer dans les settings** (et un test) ; ni le moteur ni le dispatcher ne changent (OCP).
+- **Dependency injection par constructeur** (avec valeurs par défaut) : les services reçoivent l'horloge, le registry, les policies ; facilite tests et remplacements.
+- **DTO en dataclasses** (`MeasurementInput`, `NotificationRequest`, `DeliveryResult`, `IncidentEvaluation`) pour découpler les couches.
+- **Services orientés objets** : pas de logique métier dans les vues, modèles ou signaux ; pas de fonctions utilitaires fourre-tout.
+- **Single Responsibility** : un service = une responsabilité ; les règles métier sont dans les policies/rules, pas dans les canaux.
+- **Ouvert/fermé** : étendre par ajout (nouveau canal, nouvelle règle, nouvelle politique), pas par modification du moteur.
+
+### Exemple d'ajout d'un canal
+1. Créer `NtfyChannel(NotificationChannel)` dans `core/channels/ntfy.py`.
+2. Ajouter `"ntfy": "core.channels.ntfy.NtfyChannel"` dans `NOTIFICATION_CHANNELS` (.env/settings).
+3. Écrire les tests du canal. Rien d'autre à modifier.
+
+### Tests
+- Django `TestCase`/`APIClient`, horloge injectée, canaux mockés, e-mail via backend `locmem`, HTTP via mocks.
+- Tests de contrat communs pour tous les canaux. Tests de la timeline complète d'escalade, de l'acquittement, de l'excursion, des permissions, de la migration.
+
+---
+
+## 6. Commandes utiles
+
+```bash
+python manage.py migrate
+python manage.py runserver
+python manage.py run_mqtt                  # worker MQTT existant
+python manage.py run_alert_engine         # cible (--once, boucle)
+python manage.py seed_demo                # cible
+python manage.py simulate_measurements    # cible
+npm run build:css
+docker compose up --build
+```
+
+---
+
+## 7. Règles de collaboration
+
+1. **Relire ce fichier** avant de commencer à coder et le mettre à jour si une décision change.
+2. Toujours distinguer **existant** (section 3) et **cible** (section 4) ; ne pas supposer que les endpoints du cahier des charges existent déjà.
+3. Un ticket = un commit/PR avec migration + tests ; pas de secret en dur ; UI en français.
+4. Toute nouvelle variabilité passe par une interface + injection ; pas de `if canal == …` dans le moteur.
+5. Ne pas casser l'existant sans migration de données ni remplacement testé.
