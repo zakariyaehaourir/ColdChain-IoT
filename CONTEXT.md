@@ -66,20 +66,27 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 ### Incidents (CC-05)
 - `core/services/incidents/rules.py` : interface `IncidentRule` (ABC) + règles actives `SensorRule`, `TemperatureRule`, `OfflineRule` (`triggers_at`, `is_time_based`). L'humidité est mesurée/affichée/historisée mais **ne déclenche aucun incident ni alerte** (décision utilisateur). Ordre de priorité : SENSOR > TEMP.
 - `IncidentService` (`core/services/incidents/service.py`) : injection par constructeur (règles, horloge, `ExcursionCalculator`). `evaluate_measurement(measurement, now)` ouvre un incident (confirmation `fridge.confirm_after` mesures consécutives), rattache les mesures suivantes, ou termine l'incident au retour en plage / `sensor_ok=true` / mesure suivante pour OFFLINE (et peut immédiatement ouvrir un autre incident sur la même mesure). `detect_offline(now)` ouvre les incidents OFFLINE (appelé par le worker en CC-06). `excursion_duration(incident, now)` : durée pour TEMP seulement, 0 pour les autres types. Chaque ouverture/clôture crée un `IncidentEvent` et une entrée `EventLog`.
-- Stratégies d'alerte e-mail/Telegram existantes (`core/services/alerts/`) encore présentes mais plus déclenchées par signal/thread ; elles seront refactorées derrière `NotificationChannel` en CC-07.
 
-### Worker d'alertes (CC-06)
-- `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened)` ; appelle `IncidentService.detect_offline`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
-- Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick.
+### Notifications et outbox (CC-07)
+- `NotificationChannel` (ABC, `core/channels/base.py`) : `send(NotificationRequest) -> DeliveryResult` ; un canal retourne un échec (`DeliveryResult.failure`) sans lever d'exception.
+- `ChannelRegistry` (`core/channels/registry.py`) : charge les canaux depuis `settings.NOTIFICATION_CHANNELS` (chemins pointés) ; ajouter un canal = nouvelle classe + entrée settings + test, sans modifier dispatcher/moteur. Rejette chemin invalide, classe abstraite, mauvaise classe ou `name` incohérent.
+- Canaux MVP : `EmailChannel` (SMTP, template `temperature_alert.html` + bannière conservés, destinataire = utilisateur de la `Notification`, opt-out `Profile.receives_email`), `TelegramChannel` (Bot API, `chat_id` de la requête sinon `TELEGRAM_CHAT_ID`), `InAppChannel` (ajoute un `IncidentEvent` `NOTIFICATION_SENT` à la timeline).
+- `NotificationDispatcher` (`core/services/dispatcher.py`) : écrit l'outbox (`enqueue`, `enqueue_for_recipients` : une ligne PENDING par destinataire et canal, e-mail ignoré si opt-out) ; `dispatch_pending(now, limit)` envoie les lignes PENDING et retente les FAILED jusqu'à `NOTIFICATION_MAX_ATTEMPTS` (défaut 5, colonne `Notification.attempts`), enregistre `SENT`/`FAILED`, `sent_at`, `error`. Requête `NotificationRequest` construite depuis l'incident, la dernière température, le destinataire et l'horloge.
+- DTO : `NotificationRequest` et `DeliveryResult` dans `core/dto.py`.
+- Ancien package `core/services/alerts/` et `AlertDispatchError` supprimés (remplacés par les canaux).
+
+### Worker d'alertes (CC-06/CC-07)
+- `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened, notifications_processed, notifications_sent, notifications_failed)` ; appelle `IncidentService.detect_offline` puis `NotificationDispatcher.dispatch_pending`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
+- Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick (incidents hors ligne, notifications envoyées/échouées).
 - Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
-- Le moteur est le point d'extension prévu pour l'escalade et les notifications (CC-07/CC-08).
+- Le moteur est le point d'extension prévu pour l'escalade (CC-08) : création des notifications via `NotificationDispatcher`.
 
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), pages legacy, e-mail. 96 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`), pages legacy. 123 tests verts.
 
 ### Dettes connues
 - Pages `/app/` et `/history/` encore branchées sur `FridgeSensor` (remplacées en CC-12/CC-16).
-- Stratégies e-mail/Telegram pas encore branchées au moteur d'incidents (CC-07/CC-08).
+- Aucune notification n'est encore enfilée automatiquement à l'ouverture/escalade d'incident : l'escalade 3 niveaux (CC-08) appellera `NotificationDispatcher`.
 - Clé API des nœuds pas encore générée/affichée depuis l'admin (CC-17).
 
 ---

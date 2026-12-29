@@ -168,6 +168,7 @@ class Notification(models.Model):
     )
     sent_at = models.DateTimeField("envoyée le", null=True, blank=True)
     read_at = models.DateTimeField("lue le", null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField("tentatives d'envoi", default=0)
     error = models.TextField("erreur", blank=True)
     created_at = models.DateTimeField("créée le", default=timezone.now)
 

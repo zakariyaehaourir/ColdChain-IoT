@@ -1,12 +1,30 @@
+from datetime import UTC, datetime
+
 from django.core import mail
 from django.test import TestCase, override_settings
 
-from core.services.alerts.email_strategy import EmailAlertStrategy
+from core.channels.email import EmailChannel
+from core.dto import NotificationRequest
 
 
-class StaticEmailProvider:
-    def get_operator_emails(self):
-        return ["operator@example.com"]
+def make_email_request():
+    return NotificationRequest(
+        notification_id=1,
+        incident_id=1,
+        incident_type="temp",
+        incident_type_label="Température",
+        level=1,
+        fridge_name="ColdChain sensor",
+        fridge_location="",
+        temp_min=2.0,
+        temp_max=None,
+        temperature=36.5,
+        recipient_id=1,
+        recipient_name="",
+        recipient_email="operator@example.com",
+        message="Température hors plage (2–8 °C) : 36,5 °C.",
+        occurred_at=datetime(2026, 12, 29, 10, 0, tzinfo=UTC),
+    )
 
 
 @override_settings(
@@ -15,14 +33,16 @@ class StaticEmailProvider:
     CRITICAL_TEMPERATURE_THRESHOLD=30.0,
 )
 class EmailAlertTemplateTests(TestCase):
-    def test_strategy_sends_rendered_html_and_plain_text_alternative(self):
-        strategy = EmailAlertStrategy(StaticEmailProvider())
+    def test_channel_sends_rendered_html_and_plain_text_alternative(self):
+        result = EmailChannel().send(make_email_request())
 
-        strategy.sendAlert(36.5)
-
+        self.assertTrue(result.success)
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
-        self.assertEqual(message.subject, "Critical Alert: High Temperature Detected!")
+        self.assertEqual(
+            message.subject,
+            "[ColdChain] N1 — Température — ColdChain sensor",
+        )
         self.assertEqual(message.from_email, "alerts@example.com")
         self.assertEqual(message.to, ["operator@example.com"])
         self.assertIn("36,5°C", message.body)

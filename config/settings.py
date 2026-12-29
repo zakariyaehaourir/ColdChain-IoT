@@ -153,7 +153,13 @@ CRITICAL_TEMPERATURE_THRESHOLD: float = env.float(
     "CRITICAL_TEMPERATURE_THRESHOLD",
     default=8.0,
 )
-ALERT_RECIPIENT_EMAILS = env.list("ALERT_RECIPIENT_EMAILS", default=[])
+# Notification channels (plugin registry: add a class + an entry here).
+NOTIFICATION_CHANNELS = {
+    "email": "core.channels.email.EmailChannel",
+    "telegram": "core.channels.telegram.TelegramChannel",
+    "in_app": "core.channels.in_app.InAppChannel",
+}
+NOTIFICATION_MAX_ATTEMPTS = env.int("NOTIFICATION_MAX_ATTEMPTS", default=5)
 MQTT_BROKER_HOST = env("MQTT_BROKER_HOST", default="localhost")
 MQTT_BROKER_PORT = env.int("MQTT_BROKER_PORT", default=1883)
 MQTT_TOPIC = env("MQTT_TOPIC", default="coldchain/sensors")

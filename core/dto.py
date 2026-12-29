@@ -1,6 +1,7 @@
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from math import isfinite
 from typing import Any
 
@@ -8,6 +9,44 @@ from core.Exceptions import PayloadValidationError
 
 MAX_DEVICE_ID_LENGTH = 64
 MAX_FIRMWARE_LENGTH = 50
+
+
+@dataclass(frozen=True)
+class NotificationRequest:
+    """Channel-agnostic payload describing one alert to deliver."""
+
+    notification_id: int
+    incident_id: int
+    incident_type: str
+    incident_type_label: str
+    level: int
+    fridge_name: str
+    fridge_location: str = ""
+    temp_min: float | None = None
+    temp_max: float | None = None
+    temperature: float | None = None
+    recipient_id: int | None = None
+    recipient_name: str = ""
+    recipient_email: str | None = None
+    telegram_chat_id: str | None = None
+    message: str = ""
+    occurred_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    """Outcome of a channel delivery attempt."""
+
+    success: bool
+    detail: str = ""
+
+    @classmethod
+    def ok(cls, detail: str = "") -> "DeliveryResult":
+        return cls(success=True, detail=detail)
+
+    @classmethod
+    def failure(cls, detail: str) -> "DeliveryResult":
+        return cls(success=False, detail=detail)
 
 
 @dataclass(frozen=True)

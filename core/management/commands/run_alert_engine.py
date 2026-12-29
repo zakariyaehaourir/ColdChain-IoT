@@ -7,7 +7,10 @@ from core.services.alert_engine import AlertEngine
 
 
 class Command(BaseCommand):
-    help = "Run the alert engine worker: detects offline nodes and future escalation steps."
+    help = (
+        "Run the alert engine worker: offline detection, outbox retries and "
+        "escalation steps."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -50,5 +53,7 @@ class Command(BaseCommand):
         result = engine.tick()
         self.stdout.write(
             f"[{result.at:%d/%m/%Y %H:%M:%S}] tick: "
-            f"{result.opened_count} incident(s) hors ligne ouvert(s)."
+            f"{result.opened_count} incident(s) hors ligne ouvert(s), "
+            f"{result.notifications_sent} notification(s) envoyée(s), "
+            f"{result.notifications_failed} échouée(s)."
         )

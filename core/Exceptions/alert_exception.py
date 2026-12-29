@@ -1,2 +1,0 @@
-class AlertDispatchError(Exception):
-    pass

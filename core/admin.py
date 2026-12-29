@@ -81,8 +81,17 @@ class IncidentEventAdmin(admin.ModelAdmin):
 
 @admin.register(models.Notification)
 class NotificationAdmin(admin.ModelAdmin):
-    list_display = ("incident", "user", "level", "channel", "status", "created_at")
+    list_display = (
+        "incident",
+        "user",
+        "level",
+        "channel",
+        "status",
+        "attempts",
+        "created_at",
+    )
     list_filter = ("channel", "status", "level")
+    search_fields = ("incident__fridge__name", "user__username", "error")
 
 
 @admin.register(models.EventLog)

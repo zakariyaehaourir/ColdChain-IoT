@@ -1,4 +1,3 @@
-from .alert_exception import AlertDispatchError
 from .ingestion_exceptions import (
     DeviceNotFoundError,
     IngestionError,
@@ -7,7 +6,6 @@ from .ingestion_exceptions import (
 )
 
 __all__ = [
-    "AlertDispatchError",
     "DeviceNotFoundError",
     "IngestionError",
     "InvalidDeviceKeyError",
