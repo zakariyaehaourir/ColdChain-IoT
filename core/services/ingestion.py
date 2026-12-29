@@ -13,6 +13,7 @@ from core.Exceptions import (
 )
 from core.models import Device, Measurement
 from core.services.device_keys import ApiKeyService
+from core.services.incidents import IncidentService
 
 
 class MeasurementIngestionService:
@@ -28,10 +29,12 @@ class MeasurementIngestionService:
         api_key_service: ApiKeyService | None = None,
         payload_parser: MeasurementPayloadParser | None = None,
         clock: Callable[[], datetime] | None = None,
+        incident_service: IncidentService | None = None,
     ) -> None:
         self._api_key_service = api_key_service or ApiKeyService()
         self._payload_parser = payload_parser or MeasurementPayloadParser()
         self._clock = clock or timezone.now
+        self._incident_service = incident_service or IncidentService(clock=self._clock)
 
     def ingest_from_device(
         self,
@@ -85,6 +88,7 @@ class MeasurementIngestionService:
             sensor_ok=measurement_input.sensor_ok,
             received_at=received_at,
         )
+        self._incident_service.evaluate_measurement(measurement, now=received_at)
 
         device.last_seen = received_at
         device.status = Device.Status.ONLINE

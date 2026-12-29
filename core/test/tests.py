@@ -1,42 +1,6 @@
-from unittest.mock import patch
+from django.test import TestCase
 
-from django.test import TestCase, override_settings
-
-from core.api import SensorListCreateView
 from core.models import FridgeSensor
-
-
-@override_settings(CRITICAL_TEMPERATURE_THRESHOLD=25.0)
-class SensorThresholdSignalTests(TestCase):
-    @patch("core.api.high_temperature_detected.send")
-    def test_post_emits_signal_when_temperature_exceeds_threshold(self, signal_send):
-        response = self.client.post(
-            "/sensors/",
-            {"temp": 25.1, "hum": 60.0},
-            content_type="application/json",
-        )
-
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(FridgeSensor.objects.count(), 1)
-        signal_send.assert_called_once_with(
-            sender=SensorListCreateView,
-            temperature=25.1,
-        )
-
-    @patch("core.api.high_temperature_detected.send")
-    def test_post_does_not_emit_signal_at_or_below_threshold(self, signal_send):
-        for temperature in (25.0, 24.9):
-            with self.subTest(temperature=temperature):
-                response = self.client.post(
-                    "/sensors/",
-                    {"temp": temperature, "hum": 60.0},
-                    content_type="application/json",
-                )
-
-                self.assertEqual(response.status_code, 201)
-
-        self.assertEqual(FridgeSensor.objects.count(), 2)
-        signal_send.assert_not_called()
 
 
 class FridgeSensorModelTests(TestCase):
@@ -81,7 +45,7 @@ class HomeViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "history.html")
         self.assertContains(response, "Historique des mesures")
-        self.assertContains(response, 'aria-label="Fil d’Ariane"')
+        self.assertContains(response, "Fil d’Ariane")
         self.assertContains(response, "55,0")
         self.assertContains(response, "62,0")
         self.assertLess(

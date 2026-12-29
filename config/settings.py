@@ -168,16 +168,6 @@ LOGGING = {
         },
     },
     "loggers": {
-        "core.api": {
-            "handlers": ["console"],
-            "level": "DEBUG",
-            "propagate": False,
-        },
-         "core.receivers": {
-                    "handlers": ["console"],
-                    "level": "DEBUG",
-                    "propagate": False,
-                },
         "core.commands.run_mqtt": {
             "handlers": ["console"],
             "level": "INFO",
