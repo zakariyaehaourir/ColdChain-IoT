@@ -9,9 +9,9 @@ from django.utils import timezone
 from core.models import EscalationChain, EventLog, Incident, IncidentEvent, Notification
 from core.services.dispatcher import NotificationDispatcher
 from core.services.escalation.policy import (
+    DirectionEscalationPolicy,
     EscalationPlan,
     EscalationPolicy,
-    ThreeLevelEscalationPolicy,
     ThresholdDue,
 )
 
@@ -42,7 +42,7 @@ class EscalationService:
     ) -> None:
         self._clock = clock or timezone.now
         self._dispatcher = dispatcher or NotificationDispatcher(clock=self._clock)
-        self._policy = policy or ThreeLevelEscalationPolicy()
+        self._policy = policy or DirectionEscalationPolicy()
 
     @property
     def policy(self) -> EscalationPolicy:
@@ -63,6 +63,13 @@ class EscalationService:
                 continue
             incidents_processed += 1
             with transaction.atomic():
+                incident = (
+                    Incident.objects.select_for_update().select_related("fridge")
+                    .filter(pk=incident.pk, ended_at__isnull=True).first()
+                )
+                if incident is None:
+                    continue
+                plan = self._policy.plan(incident, at)
                 created, did_remind, did_threshold = self._apply_plan(
                     incident,
                     plan,
@@ -91,16 +98,21 @@ class EscalationService:
         thresholds_done = 0
         update_fields: list[str] = []
 
+        direction_configured = self._policy.max_level == 4 and EscalationChain.objects.filter(
+            fridge_id=incident.fridge_id, level=4, user__is_active=True,
+        ).exists()
+        max_level = 4 if direction_configured else min(self._policy.max_level, 3)
+        target_level = min(plan.target_level, max_level)
         threshold_alerts = plan.thresholds
         if plan.reminder_due:
             did_remind = True
             if not threshold_alerts:
-                enqueued += self._notify_levels(incident, plan.target_level, at)
+                enqueued += self._notify_levels(incident, target_level, at)
             previous_level = incident.current_level
-            if plan.target_level > previous_level:
-                incident.current_level = plan.target_level
+            if target_level > previous_level:
+                incident.current_level = target_level
                 update_fields.append("current_level")
-                self._record_escalation(incident, plan.target_level, at)
+                self._record_escalation(incident, target_level, at)
             incident.next_alert_at = plan.next_alert_at
             update_fields.append("next_alert_at")
 
@@ -110,11 +122,11 @@ class EscalationService:
             # round and does not send a duplicate.
             enqueued += self._notify_levels(
                 incident,
-                self._policy.max_level,
+                max_level,
                 at,
             )
-            if incident.current_level < self._policy.max_level:
-                incident.current_level = self._policy.max_level
+            if incident.current_level < max_level:
+                incident.current_level = max_level
                 update_fields.append("current_level")
             for threshold in threshold_alerts:
                 thresholds_done += 1
@@ -135,6 +147,7 @@ class EscalationService:
             EscalationChain.objects.filter(
                 fridge=incident.fridge,
                 level__lte=max_level,
+                user__is_active=True,
             )
             .select_related("user__profile")
             .order_by("level", "user_id")

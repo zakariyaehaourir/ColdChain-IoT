@@ -106,8 +106,13 @@ def operator_links_view(request):
 
 
 def home_view(request):
+    from datetime import timedelta
+
+    from django.db.models import F, Window
+    from django.db.models.functions import RowNumber
     from django.utils import timezone
 
+    from core.models import Measurement
     from core.services.dashboard import DashboardService, format_age
 
     actor = _direct_actor(request)
@@ -128,11 +133,50 @@ def home_view(request):
         "active_page": "dashboard",
         "actor": actor,
     }
-    return render(request, "dashboard.html", context)
+    context["summary"] = {
+        "alert": sum(card.status_tone == "red" for card in cards),
+        "warning": sum(card.status_tone == "amber" for card in cards),
+        "no_data": sum(card.status == "no_data" for card in cards),
+    }
+    by_id = {str(card.fridge.pk): card for card in cards}
+    context["selected"] = by_id.get(request.GET.get("fridge"), next(iter(cards), None))
+    now = timezone.now()
+    start = now - timedelta(hours=6)
+    series = {
+        card.fridge.pk: {"name": card.fridge.name, "points": []}
+        for card in sorted(cards, key=lambda card: card.fridge.pk)
+    }
+    if series:
+        readings = (
+            Measurement.objects.filter(fridge_id__in=series, received_at__range=(start, now))
+            .annotate(position=Window(
+                expression=RowNumber(),
+                partition_by=[F("fridge_id")],
+                order_by=[F("received_at").desc(), F("pk").desc()],
+            ))
+            .filter(position__lte=180)
+            .order_by("received_at", "pk")
+            .values("fridge_id", "received_at", "sensor_ok", "temperature", "humidity")
+        )
+        for reading in readings:
+            series[reading["fridge_id"]]["points"].append({
+                "at": int(reading["received_at"].timestamp() * 1000),
+                "temperature": reading["temperature"] if reading["sensor_ok"] else None,
+                "humidity": reading["humidity"] if reading["sensor_ok"] else None,
+            })
+    context["chart_data"] = {
+        "from": int(start.timestamp() * 1000),
+        "to": int(now.timestamp() * 1000),
+        "series": list(series.values()),
+    }
+    template = "dashboard_metrics.html" if request.GET.get("fragment") == "metrics" else "dashboard.html"
+    response = render(request, template, context)
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 def incidents_list_view(request):
-    """Liste des incidents avec filtres et clôture."""
+    """Liste des incidents avec filtres."""
     actor = _direct_actor(request)
     if actor is None:
         return _forbidden(
@@ -140,7 +184,6 @@ def incidents_list_view(request):
             "Accès opérateur ou administrateur requis.",
         )
 
-    from core.permissions import can_close_incident
     from core.services.history import parse_history_filter
 
     status_filter = request.GET.get("status", "")
@@ -162,7 +205,7 @@ def incidents_list_view(request):
     elif status_filter == "cloture":
         incidents = incidents.filter(ended_at__isnull=False)
 
-    if fridge_id:
+    if fridge_id.isascii() and fridge_id.isdigit() and len(fridge_id) <= 18:
         incidents = incidents.filter(fridge_id=fridge_id)
     if date_filter.date_from is not None:
         incidents = incidents.filter(started_at__gte=date_filter.date_from)
@@ -173,8 +216,6 @@ def incidents_list_view(request):
     from django.core.paginator import Paginator
 
     page_obj = Paginator(incidents, 20).get_page(request.GET.get("page"))
-    for incident in page_obj:
-        incident.can_close = can_close_incident(actor, incident)
 
     context = {
         "actor": actor,
@@ -438,7 +479,9 @@ def incident_ack_link_view(request, token):
     status = 200
     service = IncidentAcknowledgementService()
 
-    if not already_acked:
+    if incident.ended_at is not None and request.method == "POST":
+        status = 403
+    elif not already_acked and incident.is_active:
         if parsed.user_id is not None:
             target_user = User.objects.filter(
                 pk=parsed.user_id,
@@ -454,7 +497,10 @@ def incident_ack_link_view(request, token):
             allowed = service.is_allowed(incident, target_user)
             if request.method == "POST":
                 if allowed:
-                    service.acknowledge(incident, target_user)
+                    try:
+                        service.acknowledge(incident, target_user)
+                    except AckNotAllowedError as exc:
+                        return _forbidden(request, str(exc))
                     return redirect("incident-ack-link", token=token)
                 status = 403
 
@@ -494,9 +540,9 @@ def _incident_for_actor(request, pk):
         return None, None, _forbidden(
             request, "Accès opérateur ou administrateur requis."
         )
-    from core.permissions import can_acknowledge
+    from core.permissions import can_view_fridge
 
-    if not can_acknowledge(actor, incident):
+    if not can_view_fridge(actor, incident.fridge):
         return None, None, _forbidden(
             request, "Vous n'êtes pas autorisé à consulter cet incident."
         )
@@ -505,9 +551,8 @@ def _incident_for_actor(request, pk):
 
 @require_http_methods(["GET", "POST"])
 def incident_detail_view(request, pk):
-    """Incident detail page: unified timeline/chat, ack, counters, closure."""
-    from core.forms import CloseIncidentForm, MessageForm
-    from core.permissions import can_close_incident
+    """Incident detail page: timeline, messages, acknowledgement and counters."""
+    from core.forms import MessageForm
     from core.services.escalation import EscalationService
 
     incident, actor, error_response = _incident_for_actor(request, pk)
@@ -536,8 +581,7 @@ def incident_detail_view(request, pk):
         "events": events,
         "last_event_id": events[0].pk if events else 0,
         "form": form,
-        "close_form": CloseIncidentForm(),
-        "can_close": can_close_incident(actor, incident),
+        "active_page": "incidents",
         "operator_counts": EscalationService.counts_by_operator(incident),
     }
     return render(request, "incident_detail.html", context)
@@ -562,10 +606,12 @@ def incident_timeline_view(request, pk):
     )
     return JsonResponse(
         {
+            "ended": not incident.is_active,
             "new_events": [
                 {
                     "id": event.pk,
                     "kind": event.kind,
+                    "kind_label": event.get_kind_display(),
                     "author": (
                         event.author.get_full_name() or event.author.username
                         if event.author is not None
@@ -584,27 +630,11 @@ def incident_timeline_view(request, pk):
 
 @require_POST
 def incident_close_view(request, pk):
-    """Administrative closure with comment (N2/N3 chain member or admin)."""
-    from core.Exceptions import IncidentCloseNotAllowedError
-    from core.forms import CloseIncidentForm
-    from core.services.incidents.closure import IncidentClosureService
-
-    incident, actor, error_response = _incident_for_actor(request, pk)
+    """Keep old links valid and explain automatic resolution."""
+    _incident, _actor, error_response = _incident_for_actor(request, pk)
     if error_response is not None:
         return error_response
-
-    form = CloseIncidentForm(request.POST)
-    if not form.is_valid():
-        return _forbidden(request, "Un commentaire de clôture est requis.")
-
-    try:
-        IncidentClosureService().close(
-            incident, actor, form.cleaned_data["comment"]
-        )
-    except IncidentCloseNotAllowedError as exc:
-        return _forbidden(request, str(exc))
-
-    return redirect("incident-detail", pk=incident.pk)
+    return _forbidden(request, "La clôture est automatique au retour à la normale.")
 
 
 @require_http_methods(["GET"])
@@ -708,6 +738,9 @@ def fridge_detail_view(request, pk):
         "latest": latest,
         "active_incidents": active_incidents,
         "period": period,
+        "start": request.GET.get("start", ""),
+        "temperature_band": [fridge.temp_min, fridge.temp_max],
+        "active_page": "dashboard",
     }
     return render(request, "fridge_detail.html", context)
 

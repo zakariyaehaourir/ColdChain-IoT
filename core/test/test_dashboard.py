@@ -55,7 +55,7 @@ class DashboardEntryTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], "/login/?next=/")
 
-    def test_login_lands_on_dashboard_with_two_cards_and_sync_age(self):
+    def test_login_lands_on_dashboard_with_measurements_and_sync_age(self):
         response = self.client.post(
             "/login/",
             {
@@ -89,6 +89,12 @@ class DashboardEntryTests(TestCase):
         self.assertContains(response, "Frigo Lab")
         self.assertNotContains(response, "Frigo Secret")
         self.assertNotIn(other, [card.fridge for card in response.context["cards"]])
+        fragment = self.client.get("/app/", {"fragment": "metrics", "fridge": other.pk})
+        self.assertEqual(fragment.context["selected"].fridge, self.fridge)
+        self.assertEqual(
+            [series["name"] for series in fragment.context["chart_data"]["series"]],
+            [self.fridge.name],
+        )
 
     def test_admin_created_operator_can_log_in(self):
         created = User.objects.create_user(

@@ -34,7 +34,7 @@ class HomeViewTests(TestCase):
         # Affiche le titre du tableau de bord
         self.assertContains(response, "Tableau de bord")
         # Contient la grille de cartes frigos
-        self.assertContains(response, "grid gap-6")
+        self.assertContains(response, 'aria-label="Frigos surveillés"')
         # Affiche le nom de l'acteur (opérateur ou admin)
         self.assertContains(response, "Opérateur")
         # L'acteur vu dans la navbar

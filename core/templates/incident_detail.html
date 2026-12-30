@@ -4,7 +4,7 @@
 {% block heading %}Incident {{ incident.id }}{% if incident.fridge %} - {{ incident.fridge.name }}{% endif %}{% endblock %}
 
 {% block content %}
-<section class="mx-auto w-full max-w-3xl p-6">
+<section class="panel">
     <div class="mb-6">
         <h2 class="text-2xl font-bold text-slate-900">{{ incident.get_type_display }}</h2>
         <p class="text-slate-500">Frigo : {{ incident.fridge.name }}{% if incident.fridge.location %} ({{ incident.fridge.location }}){% endif %}</p>
@@ -14,7 +14,7 @@
         </p>
         <p class="mt-2 font-medium text-slate-700">
             Niveau d'escalade :
-            {% if incident.current_level == 1 %}N1{% elif incident.current_level == 2 %}N1+N2{% elif incident.current_level == 3 %}N1+N2+N3{% endif %}
+            {% if incident.current_level == 1 %}N1{% elif incident.current_level == 2 %}N1+N2{% elif incident.current_level == 3 %}N1+N2+N3{% else %}N4 · Direction{% endif %}
         </p>
         {% if incident.alerted_5h_at %}<p class="mt-1 text-xs text-amber-600">Seuil 5 h atteint</p>{% endif %}
         {% if incident.alerted_8h_at %}<p class="mt-1 text-xs text-amber-600">Seuil 8 h atteint</p>{% endif %}
@@ -28,7 +28,7 @@
             <p class="text-lg">
                 {% if incident.acked_at %}{{ incident.acked_at|timesince }} par {{ incident.acked_by.get_full_name|default:incident.acked_by.username }}{% else %}Aucun{% endif %}
             </p>
-            {% if not incident.acked_at %}
+            {% if not incident.acked_at and incident.is_active %}
             <form method="post" action="{% url 'incident-ack' incident.pk %}" class="mt-2">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{% url 'incident-detail' incident.pk %}">
@@ -46,26 +46,14 @@
         </div>
     </div>
 
-    <div id="cloture" class="mb-6 p-3 rounded border border-slate-200 bg-slate-50">
-        <p class="text-sm font-medium text-slate-700">Clôture administrative</p>
-        {% if incident.closed_at %}
-            <p class="text-sm">Clôturé le {{ incident.closed_at|date:"d/m/Y H:i" }} par {{ incident.closed_by.get_full_name|default:incident.closed_by.username }} : {{ incident.close_comment }}</p>
-        {% elif can_close %}
-            <form method="post" action="{% url 'incident-close' incident.pk %}" class="mt-2">
-                {% csrf_token %}
-                {{ close_form.comment }}
-                <button type="submit" class="mt-2 rounded bg-slate-700 px-4 py-2 text-sm text-white hover:bg-slate-800">Clôturer avec ce commentaire</button>
-            </form>
-        {% else %}
-            <p class="text-sm text-slate-500">Clôture réservée à un membre N2/N3 de la chaîne ou à un administrateur.</p>
-        {% endif %}
-    </div>
-
+    {% if incident.closed_by %}
+    <p class="mb-6 muted">Commentaire de clôture archivé · {{ incident.close_comment }}</p>
+    {% endif %}
     <h3 class="text-lg font-semibold mb-3">Fil de l'incident</h3>
-    <div id="timeline" class="h-[400px] overflow-y-auto mb-6 p-4 rounded border border-slate-200 bg-slate-50">
+    <div id="timeline" class="incident-timeline mb-6" tabindex="0" role="region" aria-label="Chronologie de l’incident">
         <div class="space-y-4">
             {% for event in events %}
-            <div class="px-2 py-2 rounded {% if event.kind == 'message' %}bg-amber-100{% elif event.kind == 'ack' %}bg-amber-200{% elif event.kind == 'closed' %}bg-green-50{% elif event.kind == 'escalated' %}bg-amber-50{% else %}bg-white{% endif %}">
+            <div class="timeline-entry" data-kind="{{ event.kind }}">
                 <p class="text-xs font-medium text-slate-600">
                     {% if event.author %}{{ event.author.get_full_name|default:event.author.username }}{% else %}Système{% endif %}
                     · {{ event.get_kind_display }}
@@ -81,6 +69,7 @@
 
     <form method="post" action="{% url 'incident-detail' incident.pk %}" class="mt-4">
         {% csrf_token %}
+        <label for="{{ form.message.id_for_label }}">Commentaire ou message</label>
         {{ form.message }}
         {% if form.message.errors %}<p class="text-sm text-red-600">{{ form.message.errors }}</p>{% endif %}
         <button type="submit" class="mt-2 rounded bg-sky-600 px-4 py-2 text-sm text-white hover:bg-sky-700">Envoyer le message</button>
@@ -96,10 +85,11 @@
 
     function addEvent(event) {
         var wrapper = document.createElement("div");
-        wrapper.className = "px-2 py-2 rounded bg-amber-100";
+        wrapper.className = "timeline-entry";
+        wrapper.dataset.kind = event.kind;
         var author = document.createElement("p");
         author.className = "text-xs font-medium text-slate-600";
-        author.textContent = (event.author || "Système") + " · Message";
+        author.textContent = (event.author || "Système") + " · " + event.kind_label;
         var body = document.createElement("p");
         body.className = "text-sm break-words";
         body.textContent = event.body || "";
@@ -121,7 +111,8 @@
             return response.json();
         }).then(function (data) {
             if (data && data.new_events) {
-                data.new_events.slice().reverse().forEach(addEvent);
+                data.new_events.forEach(addEvent);
+                if (data.ended) document.querySelector('form[action$="/ack/"]')?.remove();
             }
         }).catch(function (err) { console.error("Timeline error:", err); });
     }

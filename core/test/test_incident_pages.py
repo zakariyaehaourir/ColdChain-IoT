@@ -1,5 +1,5 @@
 """Repair of CC-13/CC-14 audit findings: incident pages must render,
-be role-scoped, support timeline polling and administrative closure.
+be role-scoped, support timeline polling and automatic closure.
 """
 
 from django.contrib.auth import get_user_model
@@ -9,7 +9,6 @@ from django.utils import timezone
 
 from core.models import (
     EscalationChain,
-    EventLog,
     Fridge,
     Incident,
     IncidentEvent,
@@ -168,58 +167,25 @@ class IncidentPagesTests(TestCase):
 
     # -- administrative closure ----------------------------------------------
 
-    def test_n1_cannot_close_but_n2_can_with_comment(self):
-        close_url = f"/incidents/{self.incident_a.pk}/close/"
-
-        self.client.force_login(self.n1)
-        forbidden = self.client.post(close_url, {"comment": "Tentative N1"})
-        self.assertEqual(forbidden.status_code, 403)
+    def test_no_role_can_manually_close_an_incident(self):
+        close_url = reverse("incident-close", args=[self.incident_a.pk])
+        for actor in (self.n1, self.n2, self.admin):
+            with self.subTest(actor=actor):
+                self.client.force_login(actor)
+                response = self.client.post(close_url, {"comment": "Produits transférés."})
+                self.assertContains(response, "La clôture est automatique", status_code=403)
         self.incident_a.refresh_from_db()
         self.assertIsNone(self.incident_a.closed_at)
-
-        self.client.force_login(self.n2)
-        response = self.client.post(close_url, {"comment": "Produits transférés."})
-
-        self.assertRedirects(
-            response, f"/incidents/{self.incident_a.pk}/", fetch_redirect_response=False
-        )
-        self.incident_a.refresh_from_db()
-        self.assertIsNotNone(self.incident_a.closed_at)
-        self.assertEqual(self.incident_a.closed_by, self.n2)
-        self.assertEqual(self.incident_a.close_comment, "Produits transférés.")
-        # Closure is only a trace: the incident is not ended by it.
         self.assertIsNone(self.incident_a.ended_at)
 
-        self.assertTrue(
-            IncidentEvent.objects.filter(
-                incident=self.incident_a, kind=IncidentEvent.Kind.CLOSED
-            ).exists()
-        )
-        self.assertTrue(
-            EventLog.objects.filter(
-                type="incident_closed", actor=self.n2
-            ).exists()
-        )
-
-    def test_close_requires_comment(self):
+    def test_resolved_incident_does_not_allow_acknowledgement(self):
+        self.incident_a.ended_at = timezone.now()
+        self.incident_a.save(update_fields=["ended_at"])
         self.client.force_login(self.n2)
-
-        response = self.client.post(
-            f"/incidents/{self.incident_a.pk}/close/", {"comment": "   "}
-        )
-
-        self.assertEqual(response.status_code, 403)
-        self.incident_a.refresh_from_db()
-        self.assertIsNone(self.incident_a.closed_at)
-
-    def test_detail_shows_close_form_only_for_n2_or_admin(self):
-        self.client.force_login(self.n1)
-        n1_page = self.client.get(f"/incidents/{self.incident_a.pk}/")
-        self.assertContains(n1_page, "Clôture réservée")
-
-        self.client.force_login(self.n2)
-        n2_page = self.client.get(f"/incidents/{self.incident_a.pk}/")
-        self.assertContains(n2_page, "Clôturer avec ce commentaire")
+        page = self.client.get(reverse("incident-detail", args=[self.incident_a.pk]))
+        self.assertNotContains(page, "Je prends en charge")
+        response = self.client.post(reverse("incident-ack", args=[self.incident_a.pk]))
+        self.assertContains(response, "Cet incident est déjà terminé", status_code=403)
 
     def test_reverse_urls_exist(self):
         self.assertEqual(

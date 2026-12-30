@@ -91,7 +91,7 @@ class EscalationPolicy(ABC):
 
 
 class ThreeLevelEscalationPolicy(EscalationPolicy):
-    """Validated schedule: N1 at T0, N1+N2 at +20 min, N1+N2+N3 from +40 min."""
+    """Cumulative escalation through the three operator levels."""
 
     interval = timedelta(minutes=20)
     max_level = 3
@@ -130,3 +130,9 @@ class ThreeLevelEscalationPolicy(EscalationPolicy):
                 continue
             due.append(spec)
         return tuple(due)
+
+
+class DirectionEscalationPolicy(ThreeLevelEscalationPolicy):
+    """Add direction after the N3 round, at +60 min."""
+
+    max_level = 4

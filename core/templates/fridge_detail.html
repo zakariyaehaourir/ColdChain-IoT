@@ -1,128 +1,83 @@
 {% extends "base.html" %}
-
+{% load static %}
 {% block title %}Détail frigo {{ fridge.name }} | ColdChain{% endblock %}
-{% block heading %}Détail frigo{% endblock %}
-
+{% block heading %}{{ fridge.name }}{% endblock %}
+{% block header_content %}<p class="muted">{{ fridge.location|default:"Emplacement non défini" }} · {{ measurements_count }} mesures</p>{% endblock %}
 {% block content %}
-<section class="mx-auto w-full max-w-5xl p-6">
-    <div class="mb-6">
-        <h2 class="text-2xl font-bold text-slate-900">{{ fridge.name }}{% if fridge.location %} - {{ fridge.location }}{% endif %}</h2>
-        <p class="text-slate-500">Emplacement : {{ fridge.location|default:"Non défini" }}</p>
-        <p class="text-sm text-slate-500">Température plage : {{ fridge.temp_min }}–{{ fridge.temp_max }} °C</p>
+<div class="chart-grid">
+    <section class="panel">
+        <h2>Température</h2>
+        <p class="muted">Plage autorisée · {{ fridge.temp_min }}–{{ fridge.temp_max }} °C</p>
+        <dl class="stat-row">
+            <div><dt>Température min</dt><dd>{{ min_temp|default_if_none:"—" }} °C</dd></div>
+            <div><dt>Température moy.</dt><dd>{{ avg_temp|default_if_none:"—" }} °C</dd></div>
+            <div><dt>Température max</dt><dd>{{ max_temp|default_if_none:"—" }} °C</dd></div>
+        </dl>
+    </section>
+    <section class="panel">
+        <h2>Humidité</h2>
+        <p class="muted">Statistiques sur toutes les mesures</p>
+        <dl class="stat-row">
+            <div><dt>Min.</dt><dd>{{ min_hum|default_if_none:"—" }} %</dd></div>
+            <div><dt>Humidité moy.</dt><dd>{{ avg_hum|default_if_none:"—" }} %</dd></div>
+            <div><dt>Max.</dt><dd>{{ max_hum|default_if_none:"—" }} %</dd></div>
+        </dl>
+    </section>
+</div>
+<form method="get" class="panel filter-row fridge-period-filters">
+    <label>Période
+        <select name="period">
+            <option value="24h"{% if period == "24h" %} selected{% endif %}>24 h</option>
+            <option value="7j"{% if period == "7j" %} selected{% endif %}>7 j</option>
+            <option value="30j"{% if period == "30j" %} selected{% endif %}>30 j</option>
+            <option value="perso"{% if period == "perso" %} selected{% endif %}>Personnalisée</option>
+        </select>
+    </label>
+    <label>Depuis <input type="datetime-local" name="start" value="{{ start }}"></label>
+    <button class="btn" type="submit">Appliquer</button>
+</form>
+<div class="chart-grid">
+    <section class="panel">
+        <h2>Courbe de température</h2>
+        <p class="muted">Bande autorisée · {{ fridge.temp_min }}–{{ fridge.temp_max }} °C</p>
+        <div class="chart-frame"><canvas id="temp-chart" role="img" aria-label="Température et plage autorisée"></canvas></div>
+        <p class="chart-unavailable muted" hidden></p>
+    </section>
+    <section class="panel">
+        <h2>Courbe d’humidité</h2>
+        <div class="chart-frame"><canvas id="hum-chart" role="img" aria-label="Historique de l’humidité"></canvas></div>
+        <p class="chart-unavailable muted" hidden></p>
+    </section>
+</div>
+{{ temp_data|json_script:"temp-data" }}
+{{ hum_data|json_script:"hum-data" }}
+{{ temperature_band|json_script:"temp-band" }}
+<section class="panel">
+    <div class="section-header">
+        <h2>Dernières mesures</h2>
+        <a class="btn-outline" href="{% url 'history' %}?fridge={{ fridge.pk }}">Historique complet (CSV)</a>
     </div>
-
-    <div class="grid grid-cols-2 gap-4 mb-6 md:grid-cols-3">
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Mesures totales</p>
-            <p class="text-3xl font-bold text-slate-900">{{ measurements_count }}</p>
-        </div>
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Température min</p>
-            <p class="text-2xl font-bold text-slate-900">{{ min_temp|default:"—" }} °C</p>
-        </div>
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Température max</p>
-            <p class="text-2xl font-bold text-slate-900">{{ max_temp|default:"—" }} °C</p>
-        </div>
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Température moy.</p>
-            <p class="text-2xl font-bold text-slate-900">{{ avg_temp|default:"—" }} °C</p>
-        </div>
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Humidité min</p>
-            <p class="text-2xl font-bold text-slate-900">{{ min_hum|default:"—" }}%</p>
-        </div>
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Humidité max</p>
-            <p class="text-2xl font-bold text-slate-900">{{ max_hum|default:"—" }}%</p>
-        </div>
-        <div class="p-4 rounded border border-slate-200 bg-slate-50">
-            <p class="text-sm font-medium text-slate-700">Humidité moy.</p>
-            <p class="text-2xl font-bold text-slate-900">{{ avg_hum|default:"—" }}%</p>
-        </div>
+    <div class="table-wrapper" tabindex="0" role="region" aria-label="Dernières mesures">
+        <table>
+            <thead><tr><th scope="col">Horodatage</th><th scope="col">Température</th><th scope="col">Humidité</th></tr></thead>
+            <tbody>{% for m in latest %}
+                <tr><td>{{ m.received_at|date:"d/m/Y H:i" }}</td><td>{{ m.temperature|default_if_none:"—" }} °C</td><td>{{ m.humidity|default_if_none:"—" }} %</td></tr>
+            {% empty %}
+                <tr><td colspan="3">Aucune mesure</td></tr>
+            {% endfor %}</tbody>
+        </table>
     </div>
-
-    <form method="get" class="fridge-period-filters mb-6">
-        <label>
-            Période
-            <select name="period">
-                <option value="24h"{% if period == "24h" %} selected{% endif %}>24 h</option>
-                <option value="7j"{% if period == "7j" %} selected{% endif %}>7 j</option>
-                <option value="30j"{% if period == "30j" %} selected{% endif %}>30 j</option>
-                <option value="perso"{% if period == "perso" %} selected{% endif %}>Personnalisée</option>
-            </select>
-        </label>
-        <label>
-            Depuis
-            <input type="datetime-local" name="start">
-        </label>
-        <button type="submit">Appliquer</button>
-    </form>
-
-    <div class="grid grid-cols-1 gap-6 mb-6 lg:grid-cols-2">
-        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <h3 class="text-sm font-medium text-slate-700 mb-3">Température</h3>
-            <canvas id="temp-chart" height="220"></canvas>
-            <p class="text-xs text-slate-500 mt-2">Bande {{ fridge.temp_min }}–{{ fridge.temp_max }} °C</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <h3 class="text-sm font-medium text-slate-700 mb-3">Humidité</h3>
-            <canvas id="hum-chart" height="220"></canvas>
-        </div>
-    </div>
-
-    {{ temp_data|json_script:"temp-data" }}
-    {{ hum_data|json_script:"hum-data" }}
-
-    <div class="mb-6">
-        <h3 class="text-sm font-medium text-slate-700 mb-2">Dernières mesures</h3>
-        {% for m in latest %}
-        <p class="text-sm text-slate-700">{{ m.received_at|date:"d/m/Y H:i" }} — {{ m.temperature|default:"—" }} °C / {{ m.humidity|default:"—" }} %</p>
-        {% empty %}
-        <p class="text-slate-500">Aucune mesure</p>
-        {% endfor %}
-    </div>
-
-    {% if active_incidents %}
-    <div class="mb-6">
-        <h3 class="text-sm font-medium text-slate-700">Incidents actifs</h3>
-        {% for inc in active_incidents %}
-        <p class="text-sm text-amber-700">{{ inc.get_type_display }} - N{{ inc.current_level }} - {{ inc.started_at|timesince }}</p>
-        {% endfor %}
-    </div>
-    {% endif %}
-
-    <p class="text-sm"><a href="{% url 'history' %}?fridge={{ fridge.pk }}">Voir l'historique complet (CSV)</a></p>
 </section>
-
-<script>
-(function () {
-    function drawLine(canvasId, data, color, band) {
-        var canvas = document.getElementById(canvasId);
-        if (!canvas || !data || !data.length) { return; }
-        var ctx = canvas.getContext("2d");
-        var w = canvas.clientWidth || 600;
-        var h = canvas.clientHeight || 220;
-        canvas.width = w; canvas.height = h;
-        var values = data.map(function (p) { return p.y; });
-        var min = Math.min.apply(null, values);
-        var max = Math.max.apply(null, values);
-        if (band) { min = Math.min(min, band[0]); max = Math.max(max, band[1]); }
-        if (min === max) { min -= 1; max += 1; }
-        function x(i) { return data.length === 1 ? w / 2 : i * w / (data.length - 1); }
-        function y(v) { return h - (v - min) * h / (max - min); }
-        if (band) {
-            ctx.fillStyle = "rgba(34,197,94,0.18)";
-            ctx.fillRect(0, y(band[1]), w, y(band[0]) - y(band[1]));
-        }
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
-        data.forEach(function (p, i) { if (i === 0) { ctx.moveTo(x(i), y(p.y)); } else { ctx.lineTo(x(i), y(p.y)); } });
-        ctx.stroke();
-    }
-    var tempData = JSON.parse(document.getElementById("temp-data").textContent);
-    var humData = JSON.parse(document.getElementById("hum-data").textContent);
-    drawLine("temp-chart", tempData, "#dc2626", [{{ fridge.temp_min }}, {{ fridge.temp_max }}]);
-    drawLine("hum-chart", humData, "#2563eb", null);
-}());
-</script>
+{% if active_incidents %}
+<section class="panel">
+    <h2>Incidents actifs</h2>
+    {% for inc in active_incidents %}
+    <p><a href="{% url 'incident-detail' inc.pk %}">{{ inc.get_type_display }} · N{{ inc.current_level }} · {{ inc.started_at|timesince }}</a></p>
+    {% endfor %}
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'core/vendor/chart/chart.umd.js' %}"></script>
+<script defer src="{% static 'core/js/fridge-charts.js' %}"></script>
 {% endblock %}

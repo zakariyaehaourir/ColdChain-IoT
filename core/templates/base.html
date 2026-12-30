@@ -5,89 +5,65 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Surveillance de la chaîne du froid{% endblock %}</title>
-    <link rel="icon" type="image/svg+xml" href="{% static 'core/img/favicon.svg' %}">
+    <link rel="icon" href="{% static 'core/img/favicon.svg' %}">
+    <link rel="stylesheet" href="{% static 'core/vendor/basecoat/basecoat.cdn.min.css' %}">
     <link rel="stylesheet" href="{% static 'core/css/tailwind.css' %}">
     <link rel="stylesheet" href="{% static 'core/css/dashboard.css' %}">
 </head>
 <body>
-    <main class="dashboard">
-        <header class="page-header">
-            <div>
-                <a href="{% url 'home' %}" aria-label="ColdChain - accueil">
-                    <img
-                        src="{% static 'core/img/coldchain-logo-horizontal-light-bg.svg' %}"
-                        alt="ColdChain Temperature Monitoring"
-                        width="220"
-                        height="62"
-                        style="display:block;width:min(220px, 100%);height:auto;margin-bottom:12px;"
-                    >
-                </a>
-                <h1>{% block heading %}{% endblock %}</h1>
-            </div>
-            {% block header_content %}{% endblock %}
-        </header>
-
+<a class="skip-link" href="#main">Aller au contenu</a>
+<div class="app-shell{% if user.is_authenticated or operator %} app-shell--signed{% endif %}">
+    <aside class="app-rail">
+        <a class="brand" href="{% url 'home' %}">
+            <img src="{% static 'core/img/coldchain-logo-horizontal-light-bg.svg' %}" alt="ColdChain" width="152" height="44">
+        </a>
         {% if user.is_authenticated or operator %}
-        <nav class="site-nav flex flex-wrap items-center gap-2 sm:gap-3" aria-label="Navigation principale">
-            <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors{% if active_page == 'dashboard' %} site-nav__link--active{% endif %}"
-               href="{% url 'home' %}"{% if active_page == 'dashboard' %} aria-current="page"{% endif %}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m3 10 9-7 9 7"></path><path d="M5 9v11h14V9"></path><path d="M9 20v-6h6v6"></path>
-                </svg>
-                Tableau de bord
-            </a>
-            <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors{% if active_page == 'history' %} site-nav__link--active{% endif %}"
-               href="{% url 'history' %}"{% if active_page == 'history' %} aria-current="page"{% endif %}>
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l3 2"></path>
-                </svg>
-                Historique
-            </a>
-            <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors{% if active_page == 'incidents' %} site-nav__link--active{% endif %}"
-               href="{% url 'incidents-list' %}"{% if active_page == 'incidents' %} aria-current="page"{% endif %}>
-                Incidents
-            </a>
-            <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors{% if active_page == 'profile' %} site-nav__link--active{% endif %}"
-               href="{% url 'profile' %}"{% if active_page == 'profile' %} aria-current="page"{% endif %}>
-                Profil
-            </a>
+        <button type="button" class="menu-toggle btn-outline" aria-controls="main-nav" aria-expanded="false">Menu</button>
+        <nav id="main-nav" class="site-nav" aria-label="Navigation principale">
+            <a href="{% url 'home' %}"{% if active_page == 'dashboard' %} class="selected"{% if not fridge %} aria-current="page"{% endif %}{% endif %}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Tableau de bord</a>
+            <a href="{% url 'incidents-list' %}"{% if active_page == 'incidents' %} class="selected"{% if not incident %} aria-current="page"{% endif %}{% endif %}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 22 20H2L12 3Z M12 9v4 M12 16v.5"/></svg> Incidents</a>
+            <a href="{% url 'history' %}"{% if active_page == 'history' %} class="selected" aria-current="page"{% endif %}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg> Historique</a>
+            <a href="{% url 'profile' %}"{% if active_page == 'profile' %} class="selected" aria-current="page"{% endif %}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg> Profil</a>
             {% if user.is_authenticated and user.is_staff %}
-                <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors" href="/admin/">
-                    Administration
-                </a>
+            <a href="{% url 'operator-links' %}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 15l6-6m-3-2 3-3a3 3 0 0 1 5 5l-3 3m-5 5-3 3a3 3 0 0 1-5-5l3-3"/></svg> Liens opérateurs</a>
+            <a href="{% url 'admin:index' %}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg> Administration</a>
             {% endif %}
-            {% if user.is_authenticated %}
-                <div class="ml-auto inline-flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                    <span class="font-medium text-slate-900">{{ user.get_full_name|default:user.username }}</span>
-                    {% if user.profile %}
-                        <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{{ user.profile.get_role_display }}</span>
-                    {% endif %}
-                    <form method="post" action="{% url 'logout' %}" class="inline">
-                        {% csrf_token %}
-                        <button type="submit" class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                            Déconnexion
-                        </button>
-                    </form>
-                </div>
-            {% elif operator %}
-                <div class="ml-auto inline-flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                    <span class="font-medium text-slate-900">{{ operator.get_full_name|default:operator.username }}</span>
-                    {% if operator.profile %}
-                        <span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{{ operator.profile.get_role_display }}</span>
-                    {% endif %}
-                </div>
-            {% endif %}
-        </nav>
-
-        <nav class="breadcrumbs flex items-center gap-2 text-sm" aria-label="Fil d’Ariane">
-            <a href="{% url 'home' %}">Accueil</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">{% if active_page == 'history' %}Historique{% elif active_page == 'profile' %}Profil{% elif active_page == 'incidents' %}Incidents{% else %}Tableau de bord{% endif %}</span>
         </nav>
         {% endif %}
-
-        {% block content %}{% endblock %}
-    </main>
-    {% block scripts %}{% endblock %}
+    </aside>
+    <div class="workspace">
+        {% if user.is_authenticated or operator %}
+        <div class="topbar">
+            <nav class="breadcrumbs" aria-label="Fil d’Ariane">
+                {% if incident %}
+                    <a href="{% url 'incidents-list' %}">Incidents</a><span aria-hidden="true">/</span><span aria-current="page">Incident {{ incident.pk }}</span>
+                {% elif fridge %}
+                    <a href="{% url 'home' %}">Tableau de bord</a><span aria-hidden="true">/</span><span aria-current="page">{{ fridge.name }}</span>
+                {% else %}
+                    <span>Laboratoire d’analyses</span><span aria-hidden="true">/</span>
+                    <span aria-current="page">{% if active_page == 'dashboard' %}Tableau de bord{% elif active_page == 'incidents' %}Incidents{% elif active_page == 'history' %}Historique{% elif active_page == 'profile' %}Profil{% elif request.resolver_match.url_name == 'operator-links' %}Liens opérateurs{% else %}ColdChain{% endif %}</span>
+                {% endif %}
+            </nav>
+            <div class="account">
+                {% if user.is_authenticated %}
+                    <span>{{ user.get_full_name|default:user.username }}{% if user.profile %} · {{ user.profile.get_role_display }}{% endif %}</span>
+                    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn-outline" type="submit">Déconnexion</button></form>
+                {% else %}
+                    <span>{{ operator.get_full_name|default:operator.username }}{% if operator.profile %} · {{ operator.profile.get_role_display }}{% endif %}</span>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        <main id="main" class="dashboard">
+            <header class="page-header">
+                <h1>{% block heading %}{% endblock %}</h1>
+                {% block header_content %}{% endblock %}
+            </header>
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+<script defer src="{% static 'core/js/shell.js' %}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

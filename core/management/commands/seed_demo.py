@@ -9,7 +9,7 @@ from core.models import Device, EscalationChain, Fridge, Profile
 DEMO_FRIDGES = [
     {
         "name": "Frigo Réactifs A",
-        "location": "Laboratoire — salle 1",
+        "location": "Laboratoire d’analyses — salle 1",
         "temp_min": 2.0,
         "temp_max": 8.0,
         "hum_min": 30.0,
@@ -18,12 +18,21 @@ DEMO_FRIDGES = [
     },
     {
         "name": "Frigo Échantillons B",
-        "location": "Laboratoire — salle 2",
+        "location": "Laboratoire d’analyses — salle 2",
         "temp_min": 2.0,
         "temp_max": 8.0,
         "hum_min": None,
         "hum_max": None,
         "device_id": "FRIGO-B-01",
+    },
+    {
+        "name": "Frigo Contrôles C",
+        "location": "Laboratoire d’analyses — salle 3",
+        "temp_min": 2.0,
+        "temp_max": 8.0,
+        "hum_min": None,
+        "hum_max": None,
+        "device_id": "FRIGO-C-01",
     },
 ]
 
@@ -64,11 +73,20 @@ DEMO_USERS = [
         "is_staff": False,
         "is_superuser": False,
     },
+    {
+        "username": "direction",
+        "email": "direction@coldchain.local",
+        "first_name": "Responsable",
+        "last_name": "Laboratoire",
+        "role": Profile.Role.OPERATOR,
+        "is_staff": False,
+        "is_superuser": False,
+    },
 ]
 
 
 class Command(BaseCommand):
-    help = "Create demo users (admin + N1/N2/N3 operators), fridges, devices and escalation chains."
+    help = "Create demo users (admin, N1/N2/N3 operators and N4 manager), fridges, devices and escalation chains."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -113,6 +131,12 @@ class Command(BaseCommand):
             )
             users[data["username"]] = user
 
+        chain_assignments = (
+            (EscalationChain.Level.N1, "op1"),
+            (EscalationChain.Level.N2, "op2"),
+            (EscalationChain.Level.N3, "op3"),
+            (EscalationChain.Level.N4, "direction"),
+        )
         fridges = []
         for data in DEMO_FRIDGES:
             fridge, _ = Fridge.objects.update_or_create(
@@ -136,11 +160,7 @@ class Command(BaseCommand):
                 defaults={"fridge": fridge},
             )
 
-            for level, username in (
-                (EscalationChain.Level.N1, "op1"),
-                (EscalationChain.Level.N2, "op2"),
-                (EscalationChain.Level.N3, "op3"),
-            ):
+            for level, username in chain_assignments:
                 EscalationChain.objects.update_or_create(
                     fridge=fridge,
                     level=level,
@@ -150,7 +170,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Demo prête : {len(DEMO_USERS)} utilisateurs, {len(fridges)} frigos, "
-                f"{len(fridges) * 3} entrées d'escalade."
+                f"{len(fridges) * len(chain_assignments)} entrées d'escalade."
             )
         )
         self.stdout.write(f"Comptes : {', '.join(data['username'] for data in DEMO_USERS)}")

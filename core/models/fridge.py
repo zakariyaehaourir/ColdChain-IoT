@@ -53,12 +53,13 @@ class Fridge(models.Model):
 
 
 class EscalationChain(models.Model):
-    """Assigns a user to an escalation level (1-3) for a given fridge."""
+    """Assigns a user to an escalation level (1–4) for a given fridge."""
 
     class Level(models.IntegerChoices):
         N1 = 1, "Niveau 1"
         N2 = 2, "Niveau 2"
         N3 = 3, "Niveau 3"
+        N4 = 4, "Direction (N4)"
 
     fridge = models.ForeignKey(
         Fridge,
@@ -84,8 +85,8 @@ class EscalationChain(models.Model):
                 name="unique_escalation_chain_entry",
             ),
             models.CheckConstraint(
-                condition=Q(level__gte=1) & Q(level__lte=3),
-                name="escalation_level_between_1_and_3",
+                condition=Q(level__gte=1) & Q(level__lte=4),
+                name="escalation_level_between_1_and_4",
             ),
         ]
 

@@ -128,9 +128,10 @@ class DashboardService:
             )
             for fridge in fridges
         ]
-        # Fridges with the most recent measurement first, never-measured last.
+        # Prioritize alerts and then the most recently updated fridges.
         cards.sort(
             key=lambda card: (
+                card.status_tone != TONE_ALERT and card.active_incident is None,
                 card.sync_at is None,
                 -(card.sync_at.timestamp() if card.sync_at else 0),
                 card.fridge.name,

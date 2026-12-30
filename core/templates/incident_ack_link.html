@@ -54,6 +54,8 @@
                         Par {{ acked_by_name }} le {{ incident.acked_at|date:"d/m/Y à H:i" }}.
                     </p>
                 </div>
+            {% elif incident.ended_at %}
+                <p class="status status--emerald">Incident terminé automatiquement.</p>
             {% elif allowed %}
                 <form method="post" class="mt-6">
                     {% csrf_token %}

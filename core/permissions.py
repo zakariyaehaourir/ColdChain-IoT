@@ -43,14 +43,12 @@ def can_view_fridge(user, fridge) -> bool:
 
 def can_acknowledge(user, incident) -> bool:
     """Chain member or admin can acknowledge an incident."""
-    return can_view_fridge(user, incident.fridge)
+    return incident.is_active and can_view_fridge(user, incident.fridge)
 
 
 def can_close_incident(user, incident) -> bool:
-    """N2/N3 chain members or admins can close an incident with a comment."""
-    if is_admin(user):
-        return True
-    return bool(chain_levels(user, incident.fridge) & {2, 3})
+    """Incident closure is automatic for all roles."""
+    return False
 
 
 def accessible_fridges(user) -> QuerySet:

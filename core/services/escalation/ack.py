@@ -28,16 +28,18 @@ class IncidentAcknowledgementService:
         user,
         now: datetime | None = None,
     ) -> Incident:
-        if not self.is_allowed(incident, user):
-            raise AckNotAllowedError(
-                "Seuls un membre de la chaîne d'escalade ou un administrateur "
-                "peut acquitter cet incident."
-            )
-        if incident.acked_at is not None:
-            return incident
-
         at = now or self._clock()
         with transaction.atomic():
+            incident = Incident.objects.select_for_update().get(pk=incident.pk)
+            if not incident.is_active:
+                raise AckNotAllowedError("Cet incident est déjà terminé.")
+            if not self.is_allowed(incident, user):
+                raise AckNotAllowedError(
+                    "Seuls un membre de la chaîne d'escalade ou un administrateur "
+                    "peut acquitter cet incident."
+                )
+            if incident.acked_at is not None:
+                return incident
             incident.acked_by = user
             incident.acked_at = at
             incident.save(update_fields=["acked_by", "acked_at", "updated_at"])

@@ -139,6 +139,7 @@ class MeasurementAdmin(admin.ModelAdmin):
 
 @admin.register(models.Incident)
 class IncidentAdmin(admin.ModelAdmin):
+    readonly_fields = ("ended_at", "closed_at", "closed_by", "close_comment")
     list_display = (
         "fridge",
         "type",

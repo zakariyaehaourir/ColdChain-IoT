@@ -1,0 +1,58 @@
+<dl class="ops-totals">
+    <div><dt>Frigos surveillés</dt><dd>{{ cards|length }}</dd></div>
+    <div><dt>En alerte</dt><dd class="{% if summary.alert %}reading-alert{% endif %}">{{ summary.alert }}</dd></div>
+    <div><dt>Hors ligne</dt><dd>{{ summary.warning }}</dd></div>
+    <div><dt>Sans mesure</dt><dd>{{ summary.no_data }}</dd></div>
+</dl>
+
+<div class="ops-grid">
+    <aside class="console-panel console-inspector" aria-labelledby="inspect-heading">
+        {% if selected %}
+        {% include "fridge_card.html" with card=selected %}
+        {% else %}
+        <header class="console-header"><h2 id="inspect-heading">Frigo sélectionné</h2></header>
+        <p class="trend-empty muted">Aucun frigo accessible</p>
+        {% endif %}
+    </aside>
+    <section class="console-panel" aria-labelledby="trend-heading">
+        <header class="console-header">
+            <div>
+                <h2 id="trend-heading">Télémétrie</h2>
+                <p class="muted">Dernières 6 h · 180 relevés max. par frigo</p>
+            </div>
+            <div class="metric-switch" data-metric-switch hidden aria-label="Mesure affichée" role="group">
+                <button type="button" data-metric="temperature" aria-pressed="true">Température</button>
+                <button type="button" data-metric="humidity" aria-pressed="false">Humidité</button>
+            </div>
+        </header>
+        <div class="trend-frame" data-trend-frame hidden>
+            <canvas id="fleet-trend" role="img" aria-label="Évolution des températures enregistrées"></canvas>
+        </div>
+        <p class="trend-empty muted" data-trend-empty>Les dernières mesures sont disponibles dans le registre.</p>
+        <ul class="series-legend" data-series-legend aria-label="Séries du graphique" hidden></ul>
+    </section>
+
+</div>
+
+<section class="console-panel fleet-register" aria-label="Frigos surveillés">
+    <header class="console-header">
+        <div><h2>Registre des frigos</h2><p class="muted">Sélectionnez un frigo pour consulter son capteur.</p></div>
+        <p class="muted">Dernière synchro · {% if latest_sync_at %}<time data-sync-age datetime="{{ latest_sync_at|date:'c' }}" title="{{ latest_sync_at|date:'d/m/Y H:i:s' }}">Il y a {{ latest_sync_age }}</time>{% else %}Aucune mesure{% endif %}</p>
+    </header>
+    <div class="register-scroll" tabindex="0" role="region" aria-label="Mesures et état des frigos">
+        <table class="register-table">
+            <thead><tr><th scope="col">Frigo / emplacement</th><th scope="col">État</th><th scope="col">Température</th><th scope="col">Humidité</th><th scope="col">Dernière mesure</th><th scope="col">Incident</th></tr></thead>
+            <tbody>{% for card in cards %}
+                <tr{% if card == selected %} class="selected-row"{% endif %}>
+                    <th scope="row"><a data-select-fridge="{{ card.fridge.pk }}" href="{% url 'home' %}?fridge={{ card.fridge.pk }}"{% if card == selected %} aria-current="true"{% endif %}>{{ card.fridge.name }}</a><span class="muted">{{ card.fridge.location|default:"Emplacement non défini" }}</span></th>
+                    <td><span class="device-state state-{{ card.status_tone }}">{{ card.status_label }}</span></td>
+                    <td class="register-reading {% if card.temperature_tone == 'red' %}reading-alert{% endif %}">{% if card.temperature is not None %}{{ card.temperature|floatformat:1 }} °C{% else %}—{% endif %}</td>
+                    <td class="register-reading">{% if card.humidity is not None %}{{ card.humidity|floatformat:1 }} %{% else %}—{% endif %}</td>
+                    <td class="register-time">{% if card.sync_at %}<time datetime="{{ card.sync_at|date:'c' }}">{{ card.sync_at|date:"d/m H:i:s" }}</time>{% else %}—{% endif %}</td>
+                    <td>{% if card.active_incident %}<a href="{% url 'incident-detail' card.active_incident.pk %}">Voir #{{ card.active_incident.pk }}</a>{% else %}—{% endif %}</td>
+                </tr>
+            {% empty %}<tr><td colspan="6">Aucun frigo accessible</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+</section>
+{{ chart_data|json_script:"fleet-data" }}

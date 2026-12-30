@@ -69,8 +69,8 @@ class Incident(models.Model):
                 name="incident_ends_after_start",
             ),
             models.CheckConstraint(
-                condition=Q(current_level__gte=1) & Q(current_level__lte=3),
-                name="incident_level_between_1_and_3",
+                condition=Q(current_level__gte=1) & Q(current_level__lte=4),
+                name="incident_level_between_1_and_4",
             ),
         ]
 
@@ -184,8 +184,8 @@ class Notification(models.Model):
         ]
         constraints = [
             models.CheckConstraint(
-                condition=Q(level__gte=1) & Q(level__lte=3),
-                name="notification_level_between_1_and_3",
+                condition=Q(level__gte=1) & Q(level__lte=4),
+                name="notification_level_between_1_and_4",
             ),
         ]
 

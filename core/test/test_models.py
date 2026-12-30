@@ -74,9 +74,9 @@ class EscalationChainTests(TestCase):
                 user=self.user,
             )
 
-    def test_level_must_be_between_one_and_three(self):
+    def test_level_must_be_between_one_and_four(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
-            EscalationChain.objects.create(fridge=self.fridge, level=4, user=self.user)
+            EscalationChain.objects.create(fridge=self.fridge, level=5, user=self.user)
 
     def test_user_can_be_n1_on_one_fridge_and_n2_on_another(self):
         other_fridge = Fridge.objects.create(name="Frigo B")
@@ -157,12 +157,12 @@ class IncidentConstraintTests(TestCase):
                 ended_at=now - timedelta(minutes=1),
             )
 
-    def test_level_must_be_between_one_and_three(self):
+    def test_level_must_be_between_one_and_four(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Incident.objects.create(
                 fridge=self.fridge,
                 type=Incident.Type.TEMP,
-                current_level=4,
+                current_level=5,
             )
 
 
@@ -194,7 +194,7 @@ class IncidentTimelineTests(TestCase):
         self.assertEqual(events[1].author, self.user)
         self.assertEqual(events[1].body, "Je regarde le frigo.")
 
-    def test_notification_level_must_be_between_one_and_three(self):
+    def test_notification_level_must_be_between_one_and_four(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Notification.objects.create(
                 incident=self.incident,

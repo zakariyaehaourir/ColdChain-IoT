@@ -427,14 +427,14 @@ class PermissionHelperTests(TestCase):
         self.assertFalse(can_acknowledge(self.n1, self.incident_b))
         self.assertFalse(can_acknowledge(AnonymousUser(), self.incident_a))
 
-    def test_only_n2_n3_or_admin_can_close_incident(self):
+    def test_no_actor_can_close_an_incident_manually(self):
         cases = [
             (self.n1, self.incident_a, False),
-            (self.n2, self.incident_a, True),
-            (self.n3, self.incident_a, True),
+            (self.n2, self.incident_a, False),
+            (self.n3, self.incident_a, False),
             (self.outsider, self.incident_b, False),
-            (self.role_admin, self.incident_b, True),
-            (self.superuser, self.incident_a, True),
+            (self.role_admin, self.incident_b, False),
+            (self.superuser, self.incident_a, False),
             (AnonymousUser(), self.incident_a, False),
         ]
         for user, incident, expected in cases:

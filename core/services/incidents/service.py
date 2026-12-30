@@ -178,7 +178,11 @@ class IncidentService:
         with transaction.atomic():
             incident.ended_at = now
             incident.next_alert_at = None
-            incident.save(update_fields=["ended_at", "next_alert_at", "updated_at"])
+            if incident.closed_at is None:
+                incident.closed_at = now
+            incident.save(
+                update_fields=["ended_at", "closed_at", "next_alert_at", "updated_at"],
+            )
 
             if incident.type == Incident.Type.OFFLINE:
                 kind = IncidentEvent.Kind.ENDED

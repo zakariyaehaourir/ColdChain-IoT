@@ -242,6 +242,39 @@ class EscalationTestCase(TestCase):
 
 
 class EscalationTimelineTests(EscalationTestCase):
+    def test_direction_notified_after_three_rounds_until_recovery(self):
+        manager = User.objects.create_user(username="manager", email="manager@example.com")
+        EscalationChain.objects.create(fridge=self.fridge, level=4, user=manager)
+        incident = self.open_temp_incident()
+
+        for minutes in (0, 20, 40):
+            self.service.process_due(now=T0 + timedelta(minutes=minutes))
+        self.assertFalse(incident.notifications.filter(user=manager).exists())
+
+        deadline = T0 + timedelta(minutes=60)
+        self.service.process_due(now=deadline)
+        self.service.process_due(now=deadline)
+        incident.refresh_from_db()
+        self.assertEqual(incident.current_level, 4)
+        direction_alerts = incident.notifications.filter(user=manager, level=4)
+        self.assertEqual(direction_alerts.values("created_at").distinct().count(), 1)
+        self.dispatcher.dispatch_pending(now=deadline)
+        self.assertTrue(direction_alerts.filter(status=Notification.Status.SENT).exists())
+
+        at = T0 + timedelta(minutes=65)
+        recovery = Measurement.objects.create(
+            fridge=self.fridge, device=self.device, temperature=5.0,
+            humidity=50.0, received_at=at,
+        )
+        self.incident_service.evaluate_measurement(recovery, now=at)
+        self.service.process_due(now=T0 + timedelta(minutes=80))
+        incident.refresh_from_db()
+        self.assertEqual(incident.ended_at, at)
+        self.assertEqual(incident.closed_at, at)
+        self.assertIsNone(incident.closed_by)
+        self.assertIsNone(incident.next_alert_at)
+        self.assertEqual(direction_alerts.values("created_at").distinct().count(), 1)
+
     def test_t0_notifies_n1_only(self):
         incident = self.open_temp_incident()
 

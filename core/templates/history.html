@@ -33,10 +33,10 @@
             </label>
             <button type="submit">Filtrer</button>
             <a href="{% url 'history' %}">Réinitialiser</a>
-            <a href="?format=csv{% if fridge_id %}&amp;fridge={{ fridge_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Exporter en CSV</a>
+            <a class="btn-outline" href="?format=csv{% if fridge_id %}&amp;fridge={{ fridge_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Exporter en CSV</a>
         </form>
 
-        <div class="table-wrapper">
+        <div class="table-wrapper" tabindex="0" role="region" aria-label="Historique des mesures">
             <table class="history-table">
                 <thead>
                     <tr>

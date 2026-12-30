@@ -123,6 +123,7 @@ class NotificationDispatcher:
             Notification.objects.filter(
                 status__in=[Notification.Status.PENDING, Notification.Status.FAILED],
                 attempts__lt=self._max_attempts,
+                incident__ended_at__isnull=True,
             )
             .select_related("incident__fridge", "user__profile")
             .order_by("created_at", "id")
