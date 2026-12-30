@@ -9,52 +9,82 @@
         <div class="section-header">
             <div>
                 <h2 id="history-title">Toutes les mesures</h2>
-                <p>{{ sensors|length }} mesure{{ sensors|length|pluralize }} enregistrée{{ sensors|length|pluralize }}, de la plus récente à la plus ancienne.</p>
+                <p>{{ total_count }} mesure{{ total_count|pluralize }} enregistrée{{ total_count|pluralize }}, de la plus récente à la plus ancienne.</p>
             </div>
-            <label class="search">
-                <span class="visually-hidden">Rechercher parmi les mesures</span>
-                <input id="sensor-search" type="search" placeholder="Filtrer les mesures…">
-            </label>
         </div>
+
+        <form method="get" action="{% url 'history' %}" class="history-filters">
+            <label>
+                Frigo
+                <select name="fridge">
+                    <option value="">Tous les frigos accessibles</option>
+                    {% for fridge in fridges %}
+                        <option value="{{ fridge.pk }}"{% if fridge_id == fridge.pk|stringformat:"s" %} selected{% endif %}>{{ fridge.name }}{% if fridge.location %} ({{ fridge.location }}){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>
+                Du
+                <input type="datetime-local" name="date_from" value="{{ date_from }}">
+            </label>
+            <label>
+                Au
+                <input type="datetime-local" name="date_to" value="{{ date_to }}">
+            </label>
+            <button type="submit">Filtrer</button>
+            <a href="{% url 'history' %}">Réinitialiser</a>
+            <a href="?format=csv{% if fridge_id %}&amp;fridge={{ fridge_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Exporter en CSV</a>
+        </form>
 
         <div class="table-wrapper">
             <table class="history-table">
                 <thead>
                     <tr>
                         <th scope="col">Date et heure</th>
+                        <th scope="col">Frigo</th>
+                        <th scope="col">Nœud</th>
                         <th scope="col">Température</th>
                         <th scope="col">Humidité</th>
-                        <th scope="col">État</th>
+                        <th scope="col">État du capteur</th>
                     </tr>
                 </thead>
                 <tbody id="history-rows">
-                    {% for sensor in sensors %}
+                    {% for measurement in measurements %}
                         <tr class="history-row">
                             <td data-label="Date et heure">
-                                <time datetime="{{ sensor.dt|date:'c' }}">{{ sensor.dt|date:"d/m/Y à H:i:s"|default:"Date inconnue" }}</time>
+                                <time datetime="{{ measurement.received_at|date:'c' }}">{{ measurement.received_at|date:"d/m/Y à H:i"|default:"Date inconnue" }}</time>
                             </td>
+                            <td data-label="Frigo">{{ measurement.fridge.name }}</td>
+                            <td data-label="Nœud">{{ measurement.device.device_id }}</td>
                             <td data-label="Température">
-                                {% if sensor.temp is not None %}{{ sensor.temp }} °C{% else %}—{% endif %}
+                                {% if measurement.temperature is not None %}{{ measurement.temperature }} °C{% else %}—{% endif %}
                             </td>
                             <td data-label="Humidité">
-                                {% if sensor.hum is not None %}{{ sensor.hum }} %{% else %}—{% endif %}
+                                {% if measurement.humidity is not None %}{{ measurement.humidity }} %{% else %}—{% endif %}
                             </td>
-                            <td data-label="État">
-                                {% if forloop.first %}<span class="row-badge">Dernière reçue</span>{% else %}<span class="history-status">Enregistrée</span>{% endif %}
+                            <td data-label="État du capteur">
+                                {% if measurement.sensor_ok %}Capteur valide{% else %}Capteur défaillant{% endif %}
                             </td>
                         </tr>
                     {% empty %}
                         <tr>
-                            <td class="table-empty" colspan="4">Aucune mesure disponible.</td>
+                            <td class="table-empty" colspan="6">Aucune mesure disponible.</td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
-            <p id="no-search-results" class="empty-state" hidden>Aucune mesure ne correspond à la recherche.</p>
         </div>
-    </section>
-{% endblock %}
 
-{% block scripts %}
-    <script src="{% static 'core/js/dashboard.js' %}" defer></script>
+        {% if page_obj.has_other_pages %}
+            <nav class="history-pagination" aria-label="Pagination de l'historique">
+                {% if page_obj.has_previous %}
+                    <a href="?page={{ page_obj.previous_page_number }}{% if fridge_id %}&amp;fridge={{ fridge_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Précédent</a>
+                {% endif %}
+                <span>Page {{ page_obj.number }} sur {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}
+                    <a href="?page={{ page_obj.next_page_number }}{% if fridge_id %}&amp;fridge={{ fridge_id }}{% endif %}{% if date_from %}&amp;date_from={{ date_from }}{% endif %}{% if date_to %}&amp;date_to={{ date_to }}{% endif %}">Suivant</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    </section>
 {% endblock %}

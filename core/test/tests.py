@@ -48,36 +48,5 @@ class HomeViewTests(TestCase):
         self.assertContains(response, "Aucun frigo accessible")
 
 
-class HistoryViewTests(TestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(
-            username="viewer",
-            email="viewer@example.com",
-            password="strong-pass-123",
-        )
-        self.client.force_login(self.user)
-
-    def test_history_view_shows_all_measurements_in_reverse_chronological_order(self):
-        FridgeSensor.objects.create(temp=3.0, hum=55.0)
-        FridgeSensor.objects.create(temp=4.5, hum=62.0)
-
-        response = self.client.get("/history/")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "history.html")
-        self.assertContains(response, "Historique des mesures")
-        self.assertContains(response, "Fil d’Ariane")
-        self.assertContains(response, "55,0")
-        self.assertContains(response, "62,0")
-        self.assertLess(
-            response.content.index(b"4,5"),
-            response.content.index(b"3,0"),
-        )
-
-    def test_history_view_shows_empty_state_when_there_are_no_sensors(self):
-        response = self.client.get("/history/")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "history.html")
-        self.assertContains(response, "Aucune mesure disponible.")
+# History view tests live in core.test.test_history (CC-16).
 

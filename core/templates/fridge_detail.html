@@ -1,175 +1,128 @@
 {% extends "base.html" %}
 
 {% block title %}Détail frigo {{ fridge.name }} | ColdChain{% endblock %}
-{% block heading %}Détail frigo{{ fridge.name }}{% endblock %}
-
-{% load static %}
-{% comment %}ApexCharts léger - pas de CDN obligatoire{% endcomment %}
-<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+{% block heading %}Détail frigo{% endblock %}
 
 {% block content %}
-<section class="mx-auto w-full max-w-3xl p-6">
-
-    {% comment %--- En-tête frigo ---%}
+<section class="mx-auto w-full max-w-5xl p-6">
     <div class="mb-6">
         <h2 class="text-2xl font-bold text-slate-900">{{ fridge.name }}{% if fridge.location %} - {{ fridge.location }}{% endif %}</h2>
         <p class="text-slate-500">Emplacement : {{ fridge.location|default:"Non défini" }}</p>
         <p class="text-sm text-slate-500">Température plage : {{ fridge.temp_min }}–{{ fridge.temp_max }} °C</p>
     </div>
 
-    {% comment %--- Cartes statistiques ---%}
-    <div class="grid grid-cols-2 gap-4 mb-6">
+    <div class="grid grid-cols-2 gap-4 mb-6 md:grid-cols-3">
         <div class="p-4 rounded border border-slate-200 bg-slate-50">
             <p class="text-sm font-medium text-slate-700">Mesures totales</p>
-            <p class="text-3xl font-bold text-slate-900">{{ measurements.count }}</p>
+            <p class="text-3xl font-bold text-slate-900">{{ measurements_count }}</p>
         </div>
         <div class="p-4 rounded border border-slate-200 bg-slate-50">
             <p class="text-sm font-medium text-slate-700">Température min</p>
-            <p class="text-2xl font-bold{% if min_temp < 0 %} text-green-600{% elif min_temp < 2 %} text-amber-600{% else %} text-red-600{% endif %}">
-                {{ min_temp|default:"—" }} °C
-            </p>
+            <p class="text-2xl font-bold text-slate-900">{{ min_temp|default:"—" }} °C</p>
         </div>
         <div class="p-4 rounded border border-slate-200 bg-slate-50">
             <p class="text-sm font-medium text-slate-700">Température max</p>
-            <p class="text-2xl font-bold{% if max_temp > 8 %} text-red-600{% elif max_temp >= 2 %} text-amber-600{% else %} text-green-600{% endif %}">
-                {{ max_temp|default:"—" }} °C
-            </p>
+            <p class="text-2xl font-bold text-slate-900">{{ max_temp|default:"—" }} °C</p>
         </div>
         <div class="p-4 rounded border border-slate-200 bg-slate-50">
             <p class="text-sm font-medium text-slate-700">Température moy.</p>
-            <p class="text-2xl font-bold{% if avg_temp and (avg_temp < 2 or avg_temp > 8) %} text-red-600{% elif avg_temp %} text-amber-600{% else %} text-slate-900{% endif %}">
-                {{ avg_temp|default:"—" }} °C
-            </p>
+            <p class="text-2xl font-bold text-slate-900">{{ avg_temp|default:"—" }} °C</p>
         </div>
         <div class="p-4 rounded border border-slate-200 bg-slate-50">
             <p class="text-sm font-medium text-slate-700">Humidité min</p>
             <p class="text-2xl font-bold text-slate-900">{{ min_hum|default:"—" }}%</p>
         </div>
+        <div class="p-4 rounded border border-slate-200 bg-slate-50">
+            <p class="text-sm font-medium text-slate-700">Humidité max</p>
+            <p class="text-2xl font-bold text-slate-900">{{ max_hum|default:"—" }}%</p>
+        </div>
+        <div class="p-4 rounded border border-slate-200 bg-slate-50">
+            <p class="text-sm font-medium text-slate-700">Humidité moy.</p>
+            <p class="text-2xl font-bold text-slate-900">{{ avg_hum|default:"—" }}%</p>
+        </div>
     </div>
 
-    {% comment %--- Graphiques ---%}
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {% comment %--- Graphique Température ---%}
+    <form method="get" class="fridge-period-filters mb-6">
+        <label>
+            Période
+            <select name="period">
+                <option value="24h"{% if period == "24h" %} selected{% endif %}>24 h</option>
+                <option value="7j"{% if period == "7j" %} selected{% endif %}>7 j</option>
+                <option value="30j"{% if period == "30j" %} selected{% endif %}>30 j</option>
+                <option value="perso"{% if period == "perso" %} selected{% endif %}>Personnalisée</option>
+            </select>
+        </label>
+        <label>
+            Depuis
+            <input type="datetime-local" name="start">
+        </label>
+        <button type="submit">Appliquer</button>
+    </form>
+
+    <div class="grid grid-cols-1 gap-6 mb-6 lg:grid-cols-2">
         <div class="rounded-xl border border-amber-200 bg-amber-50 p-4">
             <h3 class="text-sm font-medium text-slate-700 mb-3">Température</h3>
-            <div id="temp-chart" style="height: 300px; font-family: Arial, Helvetica, sans-serif;"></div>
-            <script>
-                var tempOptions = {
-                    chart: { type: 'line', height: 300 },
-                    stroke: { curve: 'smooth' },
-                    xaxis: { tooltip: { enabled: true } },
-                    yaxis: { min: {{ min_temp|default:0 }}-20, max: {{ max_temp|default:30 }}+20 },
-                    tooltip: { theme: 'dark' }
-                };
-                var tempData = {
-                    series: [{ name: 'Température', data: {{ temp_data|tojson }}{% if min_temp and max_temp %}, color: '#e63946' }%{% else %}, chart: { foreColor: '#858796' }%{% endif % }],
-                    labels: {{ temp_data|map(attribute='x')|tojson }}
-                };
-                var tempChart = new ApexCharts(document.querySelector("#temp-chart"), tempOptions, tempData);
-                tempChart.render();
-            </script>
+            <canvas id="temp-chart" height="220"></canvas>
+            <p class="text-xs text-slate-500 mt-2">Bande {{ fridge.temp_min }}–{{ fridge.temp_max }} °C</p>
         </div>
-
-        {% comment %--- Graphique Humidité ---%}
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
             <h3 class="text-sm font-medium text-slate-700 mb-3">Humidité</h3>
-            <div id="hum-chart" style="height: 300px; font-family: Arial, Helvetica, sans-serif;"></div>
-            <script>
-                var humOptions = {
-                    chart: { type: 'line', height: 300 },
-                    stroke: { curve: 'smooth' },
-                    tooltip: { theme: 'dark' }
-                };
-                var humData = {
-                    series: [{ name: 'Humidité', data: {{ hum_data|tojson }}, color: '#457b9d' }],
-                    labels: {{ hum_data|map(attribute='x')|tojson }}
-                };
-                var humChart = new ApexCharts(document.querySelector("#hum-chart"), humOptions, humData);
-                humChart.render();
-            </script>
+            <canvas id="hum-chart" height="220"></canvas>
         </div>
     </div>
 
-    {% comment %--- Filtres ---%}
+    {{ temp_data|json_script:"temp-data" }}
+    {{ hum_data|json_script:"hum-data" }}
+
     <div class="mb-6">
-        <label class="block text-sm font-medium text-slate-700 mb-2">Période</label>
-        <div class="grid grid-cols-4 gap-2">
-            <button type="button" class="btn-period rounded border border-slate-300 px-3 py-1 text-sm {% if period == '30j' %} bg-amber-50 text-amber-600{% endif %}" data-period="30j">30j</button>
-            <button type="button" class="btn-period rounded border border-slate-300 px-3 py-1 text-sm {% if period == '7j' %} bg-slate-100{% endif %}" data-period="7j">7j</button>
-            <button type="button" class="btn-period rounded border border-slate-300 px-3 py-1 text-sm {% if period == '24h' %} bg-sky-50 text-sky-600{% endif %}" data-period="24h">24h</button>
-            <button type="button" class="btn-period rounded border border-slate-300 px-3 py-1 text-sm" data-period="perso" data-start="{{ start|date:'Y-m-d' }}">Perso</button>
-        </div>
-    </div>
-
-    {% comment %--- Dernières mesures ---%}
-    <div class="grid grid-cols-2 gap-4 mb-6">
+        <h3 class="text-sm font-medium text-slate-700 mb-2">Dernières mesures</h3>
         {% for m in latest %}
-        <div class="p-3 rounded border border-slate-200 bg-slate-50">
-            <p class="text-xs text-slate-500">{{ m.received_at|timesince }}</p>
-            <p class="font-medium text-slate-900">{{ m.temperature|default:"—" }}°C / {{ m.humidity|default:"—" }}%</p>
-        </div>
+        <p class="text-sm text-slate-700">{{ m.received_at|date:"d/m/Y H:i" }} — {{ m.temperature|default:"—" }} °C / {{ m.humidity|default:"—" }} %</p>
         {% empty %}
         <p class="text-slate-500">Aucune mesure</p>
         {% endfor %}
     </div>
 
-    {% comment %--- Incidents actifs ---%}
     {% if active_incidents %}
     <div class="mb-6">
         <h3 class="text-sm font-medium text-slate-700">Incidents actifs</h3>
-        <p class="text-sm text-amber-600">Il y a {{ active_incents|length }} incident{{ active_incents|pluralize }} en cours</p>
-        {% for inc in active_incents|slice:":3" %}
-        <p class="text-xs text-amber-600 mt-1">{{ inc.get_type_display }} - N{{ inc.current_level }}{% if inc.current_level == 1 %} (N1){% endif %}{% if inc.current_level == 2 %} (N1+N2){% endif %}{% if inc.current_level == 3 %} (N1+N2+N3){% endif %} - {{ inc.started_at|timesince }}</p>
+        {% for inc in active_incidents %}
+        <p class="text-sm text-amber-700">{{ inc.get_type_display }} - N{{ inc.current_level }} - {{ inc.started_at|timesince }}</p>
         {% endfor %}
     </div>
     {% endif %}
 
-    {% comment %--- Export CSV ---%}
-    <div class="mt-6 p-4 rounded border border-amber-200 bg-amber-50">
-        <h4 class="text-sm font-medium text-amber-600 mb-3">Export CSV</h4>
-        <p class="text-xs text-amber-500">Les données ci-dessous peuvent être copiées dans un fichier CSV.</p>
-        <pre class="text-xs text-slate-500 rounded p-3" style="max-height: 200px; overflow: auto;">
-{% for m in latest|slice:"0:5" %}
-{{ m.received_at|date:'Y-m-d H:i' }},{{ m.temperature|default:"" }},{{ m.humidity|default:"" }}
-{% endfor %}
-        </pre>
-        <p class="mt-2 text-xs text-amber-500">Copiez ces données et importez-les dans Excel ou Google Sheets.</p>
-    </div>
-
+    <p class="text-sm"><a href="{% url 'history' %}?fridge={{ fridge.pk }}">Voir l'historique complet (CSV)</a></p>
 </section>
 
 <script>
-// Gestion des filtres de période
-document.querySelectorAll('.btn-period').forEach(btn => {
-    btn.addEventListener('click', function() {
-        document.querySelectorAll('.btn-period').forEach(b => b.classList.remove('bg-amber-50', 'text-amber-600', 'bg-slate-100'));
-        this.classList.add('bg-amber-50', 'text-amber-600');
-        
-        const period = this.getAttribute('data-period');
-        let startDate = '';
-        
-        if (period === 'perso') {
-            startDate = '{{ start|date:"Y-m-d" }}';
-        } else if (period === '24h') {
-            startDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-        } else if (period === '7j') {
-            startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-        } else {
-            startDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+(function () {
+    function drawLine(canvasId, data, color, band) {
+        var canvas = document.getElementById(canvasId);
+        if (!canvas || !data || !data.length) { return; }
+        var ctx = canvas.getContext("2d");
+        var w = canvas.clientWidth || 600;
+        var h = canvas.clientHeight || 220;
+        canvas.width = w; canvas.height = h;
+        var values = data.map(function (p) { return p.y; });
+        var min = Math.min.apply(null, values);
+        var max = Math.max.apply(null, values);
+        if (band) { min = Math.min(min, band[0]); max = Math.max(max, band[1]); }
+        if (min === max) { min -= 1; max += 1; }
+        function x(i) { return data.length === 1 ? w / 2 : i * w / (data.length - 1); }
+        function y(v) { return h - (v - min) * h / (max - min); }
+        if (band) {
+            ctx.fillStyle = "rgba(34,197,94,0.18)";
+            ctx.fillRect(0, y(band[1]), w, y(band[0]) - y(band[1]));
         }
-        
-        // Recharger les graphiques
-        tempChart.updateSeries([{ data: {{ temp_data|tojson|safe }}, { data: {{ hum_data|tojson|safe }}, color: '#457b9d' }] });
-        tempChart.updateOptions({ xaxis: { min: getMinTemp(), max: getMaxTemp() } });
-    });
-});
-
-function getMinTemp() {
-    var temps = {{ temp_data|map(attribute='y')|tojson }};
-    return Math.min(...temps) - 10;
-}
-function getMaxTemp() {
-    var temps = {{ temp_data|map(attribute='y')|tojson }};
-    return Math.max(...temps) + 10;
-}
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+        data.forEach(function (p, i) { if (i === 0) { ctx.moveTo(x(i), y(p.y)); } else { ctx.lineTo(x(i), y(p.y)); } });
+        ctx.stroke();
+    }
+    var tempData = JSON.parse(document.getElementById("temp-data").textContent);
+    var humData = JSON.parse(document.getElementById("hum-data").textContent);
+    drawLine("temp-chart", tempData, "#dc2626", [{{ fridge.temp_min }}, {{ fridge.temp_max }}]);
+    drawLine("hum-chart", humData, "#2563eb", null);
+}());
 </script>
+{% endblock %}

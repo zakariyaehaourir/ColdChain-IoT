@@ -1,5 +1,8 @@
+import csv
+
 from django.contrib.auth import get_user_model
-from django.http import JsonResponse
+from django.core.paginator import Paginator
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
@@ -9,10 +12,11 @@ from core.Exceptions import (
     InvalidAccessTokenError,
     InvalidAckTokenError,
 )
-from core.models import FridgeSensor, Incident
+from core.models import Fridge, Incident, IncidentEvent
 from core.permissions import accessible_fridges, get_actor
 from core.services.ack_links import AckLinkService
 from core.services.escalation import IncidentAcknowledgementService
+from core.services.history import MeasurementHistoryService, parse_history_filter
 from core.services.operator_access import (
     OperatorAccessService,
     open_operator_session,
@@ -50,13 +54,11 @@ def incidents_list_view(request):
             "Accès opérateur ou administrateur requis.",
         )
 
-    from core.permissions import is_admin, can_close_incident
+    from core.permissions import can_close_incident, is_admin
 
     # Filtres
     status_filter = request.GET.get("status", "")
     fridge_id = request.GET.get("fridge", "")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
 
     # Base queryset
     incidents = Incident.objects.select_related("fridge", "acked_by")
@@ -102,18 +104,75 @@ def incidents_list_view(request):
     return render(request, "incidents_list.html", context)
 
 
+HISTORY_PAGE_SIZE = 25
+HISTORY_CSV_FILENAME = "historique-mesures.csv"
+HISTORY_CSV_COLUMNS = (
+    "date_heure",
+    "frigo",
+    "noeud",
+    "temperature_c",
+    "humidite_pct",
+    "capteur_ok",
+)
+
+
 def history_view(request):
-    if get_actor(request) is None:
+    """Paginated, filtered measurement history (CC-16), with CSV export.
+
+    The page and ``?format=csv`` share the same service/filter, so the
+    export always matches what is displayed. Visibility is scoped to the
+    actor's accessible fridges by ``MeasurementHistoryService``.
+    """
+    actor = get_actor(request)
+    if actor is None:
         return _forbidden(
             request,
             "Utilisez votre lien d'accès personnel ou connectez-vous comme administrateur.",
         )
-    sensors = FridgeSensor.objects.order_by("-dt")
+
+    service = MeasurementHistoryService()
+    history_filter = parse_history_filter(request.GET)
+    queryset = service.queryset_for(actor, history_filter)
+
+    if request.GET.get("format") == "csv":
+        return _history_csv_response(queryset)
+
+    page_obj = Paginator(queryset, HISTORY_PAGE_SIZE).get_page(
+        request.GET.get("page")
+    )
     context = {
-        "sensors": sensors,
+        "page_obj": page_obj,
+        "measurements": page_obj.object_list,
+        "total_count": page_obj.paginator.count,
+        "fridges": service.accessible_fridges_for(actor),
+        "fridge_id": request.GET.get("fridge", ""),
+        "date_from": request.GET.get("date_from", ""),
+        "date_to": request.GET.get("date_to", ""),
         "active_page": "history",
+        "actor": actor,
     }
     return render(request, "history.html", context)
+
+
+def _history_csv_response(queryset):
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = (
+        f'attachment; filename="{HISTORY_CSV_FILENAME}"'
+    )
+    writer = csv.writer(response)
+    writer.writerow(HISTORY_CSV_COLUMNS)
+    for measurement in queryset.iterator():
+        writer.writerow(
+            [
+                measurement.received_at.isoformat(),
+                measurement.fridge.name,
+                measurement.device.device_id,
+                "" if measurement.temperature is None else measurement.temperature,
+                "" if measurement.humidity is None else measurement.humidity,
+                "oui" if measurement.sensor_ok else "non",
+            ]
+        )
+    return response
 
 
 @require_http_methods(["GET"])
@@ -361,38 +420,36 @@ def fridge_detail_view(request, pk):
             "Accès opérateur ou administrateur requis.",
         )
 
-    from core.permissions import is_admin, accessible_fridges
+    from core.models import Measurement
 
-    # Vérifier l'accès au frigo
-    fridges = accessible_fridges(actor)
-    fridge_ids = [f.pk for f in fridges] if isinstance(fridges, list) else []
-    if pk not in fridge_ids and not is_admin(actor):
+    # Vérifier l'accès au frigo (admin ou membre de la chaîne)
+    if not accessible_fridges(actor).filter(pk=pk).exists():
         return _forbidden(request, "Vous n'êtes pas autorisé à consulter ce frigo.")
-
-    from core.models import Fridge, Measurement, Incident
 
     fridge = get_object_or_404(Fridge, pk=pk)
 
-    # Statistiques
-    measurements = Measurement.objects.filter(fridge=fridge).order_by("-received_at")
-    count = measurements.count()
+    # Statistiques (agrégats SQL, pas de chargement de toutes les mesures)
+    from django.db.models import Avg, Max, Min
 
-    if count > 0:
-        temp_values = [m.temperature for m in measurements if m.temperature is not None]
-        hum_values = [m.humidity for m in measurements if m.humidity is not None]
-
-        min_temp = min(temp_values) if temp_values else None
-        max_temp = max(temp_values) if temp_values else None
-        avg_temp = sum(temp_values) / len(temp_values) if temp_values else None
-
-        min_hum = min(hum_values) if hum_values else None
-        max_hum = max(hum_values) if hum_values else None
-        avg_hum = sum(hum_values) / len(hum_values) if hum_values else None
-    else:
-        min_temp = max_temp = avg_temp = min_hum = max_hum = avg_hum = None
+    aggregates = Measurement.objects.filter(fridge=fridge).aggregate(
+        min_temp=Min("temperature"),
+        max_temp=Max("temperature"),
+        avg_temp=Avg("temperature"),
+        min_hum=Min("humidity"),
+        max_hum=Max("humidity"),
+        avg_hum=Avg("humidity"),
+    )
+    count = Measurement.objects.filter(fridge=fridge).count()
+    min_temp = aggregates["min_temp"]
+    max_temp = aggregates["max_temp"]
+    avg_temp = aggregates["avg_temp"]
+    min_hum = aggregates["min_hum"]
+    max_hum = aggregates["max_hum"]
+    avg_hum = aggregates["avg_hum"]
 
     # Filtres (24h / 7j / 30j / perso)
-    from datetime import timedelta
+    from datetime import datetime, timedelta
+
     from django.utils import timezone
 
     period = request.GET.get("period", "30j")
@@ -408,7 +465,9 @@ def fridge_detail_view(request, pk):
         start_str = request.GET.get("start", "")
         if start_str:
             try:
-                start = timezone.datetime.fromisoformat(start_str)
+                start = datetime.fromisoformat(start_str)
+                if timezone.is_naive(start):
+                    start = timezone.make_aware(start)
             except (ValueError, TypeError):
                 start = now - timedelta(days=30)
         else:
@@ -440,12 +499,13 @@ def fridge_detail_view(request, pk):
     context = {
         "fridge": fridge,
         "actor": actor,
+        "measurements_count": count,
         "min_temp": min_temp,
         "max_temp": max_temp,
-        "avg_temp": round(avg_temp, 1) if avg_temp else None,
+        "avg_temp": round(avg_temp, 1) if avg_temp is not None else None,
         "min_hum": min_hum,
         "max_hum": max_hum,
-        "avg_hum": round(avg_hum, 1) if avg_hum else None,
+        "avg_hum": round(avg_hum, 1) if avg_hum is not None else None,
         "temp_data": temp_data,
         "hum_data": hum_data,
         "latest": latest,
@@ -453,3 +513,61 @@ def fridge_detail_view(request, pk):
         "period": period,
     }
     return render(request, "fridge_detail.html", context)
+
+
+@require_http_methods(["GET"])
+def fridge_series_view(request, pk):
+    """JSON time series for one fridge (CC-15): ``GET /api/fridges/<id>/series/``.
+
+    Query params ``from`` / ``to`` are ISO datetimes (defaults: now-30d / now).
+    Only an actor allowed on the fridge (admin or chain member) may read it.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    from core.models import Measurement
+    from core.permissions import can_view_fridge
+
+    fridge = Fridge.objects.filter(pk=pk).first()
+    if fridge is None:
+        return JsonResponse({"detail": "Frigo introuvable."}, status=404)
+
+    actor = get_actor(request)
+    if not can_view_fridge(actor, fridge):
+        return JsonResponse({"detail": "Accès non autorisé à ce frigo."}, status=403)
+
+    def _bound(raw, default):
+        if not raw:
+            return default
+        parsed = parse_datetime(raw)
+        if parsed is None:
+            return None
+        return timezone.make_aware(parsed) if timezone.is_naive(parsed) else parsed
+
+    now = timezone.now()
+    from_dt = _bound(request.GET.get("from"), now - timedelta(days=30))
+    to_dt = _bound(request.GET.get("to"), now)
+    if from_dt is None or to_dt is None:
+        return JsonResponse(
+            {"detail": "Paramètre de date invalide (format ISO attendu)."},
+            status=400,
+        )
+
+    measurements = (
+        Measurement.objects.filter(
+            fridge_id=pk, received_at__gte=from_dt, received_at__lte=to_dt
+        )
+        .order_by("received_at")
+        .values("received_at", "temperature", "humidity")
+    )
+    data = [
+        {
+            "timestamp": m["received_at"].isoformat(),
+            "temperature": m["temperature"],
+            "humidity": m["humidity"],
+        }
+        for m in measurements
+    ]
+    return JsonResponse(data, safe=False)

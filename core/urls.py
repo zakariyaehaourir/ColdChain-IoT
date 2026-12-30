@@ -2,12 +2,14 @@ from django.urls import path
 
 from core.api import MeasurementIngestView
 from core.views import (
+    fridge_detail_view,
+    fridge_series_view,
     history_view,
     home_view,
-    incidents_list_view,
     incident_ack_link_view,
     incident_ack_view,
     incident_detail_view,
+    incidents_list_view,
     operator_access_view,
     test_json_view,
 )
@@ -42,4 +44,10 @@ urlpatterns = [
     ),
     path("app/", home_view, name="home"),
     path("history/", history_view, name="history"),
+    path("fridges/<int:pk>/", fridge_detail_view, name="fridge-detail"),
+    path(
+        "api/fridges/<int:pk>/series/",
+        fridge_series_view,
+        name="fridge-series",
+    ),
 ]
