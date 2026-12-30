@@ -349,3 +349,107 @@ def incident_detail_view(request, pk):
         "form": form,
     }
     return render(request, "incident_detail.html", context)
+
+
+@require_http_methods(["GET"])
+def fridge_detail_view(request, pk):
+    """Détail frigo : statistiques + 2 graphiques (temp/humidité) + filtres."""
+    actor = get_actor(request)
+    if actor is None:
+        return _forbidden(
+            request,
+            "Accès opérateur ou administrateur requis.",
+        )
+
+    from core.permissions import is_admin, accessible_fridges
+
+    # Vérifier l'accès au frigo
+    fridges = accessible_fridges(actor)
+    fridge_ids = [f.pk for f in fridges] if isinstance(fridges, list) else []
+    if pk not in fridge_ids and not is_admin(actor):
+        return _forbidden(request, "Vous n'êtes pas autorisé à consulter ce frigo.")
+
+    from core.models import Fridge, Measurement, Incident
+
+    fridge = get_object_or_404(Fridge, pk=pk)
+
+    # Statistiques
+    measurements = Measurement.objects.filter(fridge=fridge).order_by("-received_at")
+    count = measurements.count()
+
+    if count > 0:
+        temp_values = [m.temperature for m in measurements if m.temperature is not None]
+        hum_values = [m.humidity for m in measurements if m.humidity is not None]
+
+        min_temp = min(temp_values) if temp_values else None
+        max_temp = max(temp_values) if temp_values else None
+        avg_temp = sum(temp_values) / len(temp_values) if temp_values else None
+
+        min_hum = min(hum_values) if hum_values else None
+        max_hum = max(hum_values) if hum_values else None
+        avg_hum = sum(hum_values) / len(hum_values) if hum_values else None
+    else:
+        min_temp = max_temp = avg_temp = min_hum = max_hum = avg_hum = None
+
+    # Filtres (24h / 7j / 30j / perso)
+    from datetime import timedelta
+    from django.utils import timezone
+
+    period = request.GET.get("period", "30j")
+    now = timezone.now()
+    if period == "24h":
+        start = now - timedelta(hours=24)
+    elif period == "7j":
+        start = now - timedelta(days=7)
+    elif period == "30j":
+        start = now - timedelta(days=30)
+    else:
+        # Perso : date de début fournie par l'utilisateur
+        start_str = request.GET.get("start", "")
+        if start_str:
+            try:
+                start = timezone.datetime.fromisoformat(start_str)
+            except (ValueError, TypeError):
+                start = now - timedelta(days=30)
+        else:
+            start = now - timedelta(days=30)
+
+    # Mesures filtrées
+    filtered_measurements = Measurement.objects.filter(
+        fridge=fridge, received_at__gte=start
+    ).order_by("received_at")
+
+    # Graphique température
+    temp_data = [
+        {"x": m.received_at.isoformat(), "y": m.temperature}
+        for m in filtered_measurements if m.temperature is not None
+    ]
+
+    # Graphique humidité
+    hum_data = [
+        {"x": m.received_at.isoformat(), "y": m.humidity}
+        for m in filtered_measurements if m.humidity is not None
+    ]
+
+    # Dernières mesures (5)
+    latest = Measurement.objects.filter(fridge=fridge).order_by("-received_at")[:5]
+
+    # Incidents actifs
+    active_incidents = Incident.objects.filter(fridge=fridge, ended_at__isnull=True)
+
+    context = {
+        "fridge": fridge,
+        "actor": actor,
+        "min_temp": min_temp,
+        "max_temp": max_temp,
+        "avg_temp": round(avg_temp, 1) if avg_temp else None,
+        "min_hum": min_hum,
+        "max_hum": max_hum,
+        "avg_hum": round(avg_hum, 1) if avg_hum else None,
+        "temp_data": temp_data,
+        "hum_data": hum_data,
+        "latest": latest,
+        "active_incidents": active_incidents,
+        "period": period,
+    }
+    return render(request, "fridge_detail.html", context)
