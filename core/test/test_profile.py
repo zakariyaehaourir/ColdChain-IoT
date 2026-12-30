@@ -30,9 +30,10 @@ class ProfileViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    def test_anonymous_is_forbidden(self):
+    def test_anonymous_is_redirected_to_operator_picker(self):
         response = self.client.get("/profile/")
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/?next=/profile/")
 
     def test_admin_sees_own_profile_form(self):
         self.client.force_login(self.admin)

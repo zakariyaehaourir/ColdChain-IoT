@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block title %}Liens opérateurs | ColdChain{% endblock %}
+{% block heading %}Liens d'accès opérateurs{% endblock %}
+
+{% block content %}
+<section class="mx-auto w-full max-w-4xl p-6">
+    <div class="mb-6">
+        <h2 class="text-xl font-bold text-slate-900">Liens d'accès personnels des opérateurs</h2>
+        <p class="text-sm text-slate-500">
+            Les opérateurs n'ont ni compte ni mot de passe : transmettez à chacun
+            son lien personnel (copier-coller). En l'ouvrant, il démarre une
+            session limitée à ses frigos. Liens valides 7 jours (renouvelés à chaque affichage).
+        </p>
+    </div>
+
+    {% for row in rows %}
+    <div class="mb-4 rounded border border-slate-200 bg-slate-50 p-4">
+        <p class="font-medium text-slate-900">
+            {{ row.user.get_full_name|default:row.user.username }}
+            <span class="text-sm font-normal text-slate-500">({{ row.user.email }})</span>
+        </p>
+        <p class="text-sm text-slate-500">
+            Frigos accessibles :
+            {% for name in row.fridges %}{{ name }}{% if not forloop.last %}, {% endif %}{% empty %}aucun{% endfor %}
+        </p>
+        <div class="mt-2 flex gap-2">
+            <input type="text" readonly value="{{ row.link }}" class="flex-1 rounded border border-slate-300 px-3 py-2 text-sm" onclick="this.select()">
+            <a href="{{ row.link }}" class="rounded bg-sky-600 px-4 py-2 text-sm text-white hover:bg-sky-700">Ouvrir</a>
+        </div>
+    </div>
+    {% empty %}
+    <p class="text-slate-500">Aucun utilisateur opérateur actif. Créez les opérateurs dans l'administration Django (profils avec rôle « Opérateur »).</p>
+    {% endfor %}
+</section>
+{% endblock %}

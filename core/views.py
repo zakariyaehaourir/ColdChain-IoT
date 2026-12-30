@@ -25,8 +25,100 @@ from core.services.operator_access import (
 User = get_user_model()
 
 
-def test_json_view(request):
-    return JsonResponse("Yoooooo GIGI!", safe=False)
+def root_view(request):
+    """Direct entry point (user decision, local use): pick your operator.
+
+    Operators have no account/password. An anonymous visitor at ``/``
+    chooses an active operator; one click (POST) opens that operator's
+    scoped session and lands on the dashboard (or a safe ``next``).
+    Anyone on the local network can impersonate an operator here — this
+    is a deliberate local/Docker convenience, not internet-facing auth;
+    the signed personal links (``/access/<token>/``) remain available.
+    """
+    actor = get_actor(request)
+    next_url = request.GET.get("next") or request.POST.get("next") or ""
+    safe_next = ""
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        safe_next = next_url
+
+    if request.method == "POST":
+        from core.models import Profile
+
+        try:
+            operator_id = int(request.POST.get("operator_id", ""))
+        except (TypeError, ValueError):
+            operator_id = None
+        operator = (
+            User.objects.filter(
+                pk=operator_id, is_active=True, profile__role=Profile.Role.OPERATOR
+            ).first()
+            if operator_id is not None
+            else None
+        )
+        if operator is None:
+            return _forbidden(request, "Opérateur introuvable ou inactif.")
+        open_operator_session(request, operator)
+        return redirect(safe_next or "home")
+
+    if actor is not None:
+        return redirect(safe_next or "home")
+
+    from core.models import Profile
+
+    operators = (
+        User.objects.filter(is_active=True, profile__role=Profile.Role.OPERATOR)
+        .select_related("profile")
+        .order_by("username")
+    )
+    return render(
+        request,
+        "operator_picker.html",
+        {"operators": operators, "next_url": safe_next},
+    )
+
+
+@require_http_methods(["GET"])
+def operator_links_view(request):
+    """Admin-only page listing each operator's personal access link.
+
+    Operators have no account/password: an administrator copies the
+    signed link for the operator, who opens it to start a scoped session.
+    """
+    from core.models import Profile
+    from core.permissions import is_admin
+
+    actor = get_actor(request)
+    if actor is None or not is_admin(actor):
+        return _forbidden(
+            request,
+            "Seul un administrateur peut générer les liens d'accès opérateurs.",
+        )
+
+    access_service = OperatorAccessService()
+    operators = (
+        User.objects.filter(is_active=True, profile__role=Profile.Role.OPERATOR)
+        .select_related("profile")
+        .order_by("username")
+    )
+    rows = [
+        {
+            "user": operator,
+            "link": access_service.build_url(operator),
+            "fridges": list(
+                accessible_fridges(operator).values_list("name", flat=True)
+            ),
+        }
+        for operator in operators
+    ]
+    return render(
+        request,
+        "operator_links.html",
+        {"rows": rows, "actor": actor, "active_page": "operator-links"},
+    )
 
 
 def home_view(request):
@@ -36,7 +128,14 @@ def home_view(request):
             request,
             "Utilisez votre lien d'accès personnel ou connectez-vous comme administrateur.",
         )
-    fridges = accessible_fridges(actor)
+    fridges = list(accessible_fridges(actor))
+    for fridge in fridges:
+        fridge.last_measurement = fridge.measurements.order_by("-received_at").first()
+        fridge.active_incident = (
+            fridge.incidents.filter(ended_at__isnull=True)
+            .order_by("-started_at")
+            .first()
+        )
     context = {
         "fridges": fridges,
         "active_page": "dashboard",
@@ -54,52 +153,50 @@ def incidents_list_view(request):
             "Accès opérateur ou administrateur requis.",
         )
 
-    from core.permissions import can_close_incident, is_admin
+    from core.permissions import can_close_incident
+    from core.services.history import parse_history_filter
 
-    # Filtres
     status_filter = request.GET.get("status", "")
     fridge_id = request.GET.get("fridge", "")
+    date_filter = parse_history_filter(request.GET)
 
-    # Base queryset
-    incidents = Incident.objects.select_related("fridge", "acked_by")
+    # Role-scoped base queryset: only incidents of accessible fridges.
+    # Active incidents (ended_at IS NULL) first, then newest first.
+    from django.db.models import F
 
-    # Filtrer par statut
+    incidents = (
+        Incident.objects.filter(fridge__in=accessible_fridges(actor))
+        .select_related("fridge", "acked_by", "closed_by")
+        .order_by(F("ended_at").asc(nulls_first=True), "-started_at")
+    )
+
     if status_filter == "actif":
         incidents = incidents.filter(ended_at__isnull=True)
     elif status_filter == "cloture":
         incidents = incidents.filter(ended_at__isnull=False)
 
-    # Filtrer par frigo
     if fridge_id:
         incidents = incidents.filter(fridge_id=fridge_id)
-
-    # Trier : actifs d'abord, puis par date de clôture
-    incidents = incidents.order_by(
-        "-ended_at__isnull",  # actif d'abord (ended_at IS NULL = 0, non actif = 1)
-        "-started_at",
-    )
-
-    # Filtres de frigos disponibles pour l'acteur
-    if is_admin(actor):
-        fridges = Fridge.objects.all()
-    elif actor is not None:
-        fridges = accessible_fridges(actor)
-    else:
-        fridges = Fridge.objects.none()
+    if date_filter.date_from is not None:
+        incidents = incidents.filter(started_at__gte=date_filter.date_from)
+    if date_filter.date_to is not None:
+        incidents = incidents.filter(started_at__lte=date_filter.date_to)
 
     # Pagination simple (20 par page)
     from django.core.paginator import Paginator
-    paginator = Paginator(incidents, 20)
-    page_number = request.GET.get("page")
-    page_obj = paginator.get_page(page_number)
+
+    page_obj = Paginator(incidents, 20).get_page(request.GET.get("page"))
+    for incident in page_obj:
+        incident.can_close = can_close_incident(actor, incident)
 
     context = {
         "actor": actor,
         "page_obj": page_obj,
         "status_filter": status_filter,
         "fridge_id": fridge_id,
-        "fridges": fridges,
-        "can_close_incident": can_close_incident,
+        "date_from": request.GET.get("date_from", ""),
+        "date_to": request.GET.get("date_to", ""),
+        "fridges": accessible_fridges(actor),
     }
     return render(request, "incidents_list.html", context)
 
@@ -252,12 +349,21 @@ def operator_access_view(request, token):
 
 def permission_denied_view(request, exception=None):
     """Custom 403 page (French, role-aware navigation)."""
-    return render(request, "403.html", status=403)
+    return render(
+        request, "403.html", {"next_url": request.path}, status=403
+    )
 
 
 def _forbidden(request, detail: str):
     if _wants_json(request):
         return JsonResponse({"detail": detail}, status=403)
+    if get_actor(request) is None:
+        # No session at all: direct access via the operator picker at "/"
+        # instead of a dead-end refusal page (user decision).
+        from urllib.parse import quote
+
+        next_url = quote(request.get_full_path(), safe="/")
+        return redirect(f"/?next={next_url}")
     return render(request, "403.html", {"detail": detail}, status=403)
 
 
@@ -394,61 +500,128 @@ def incident_ack_link_view(request, token):
     )
 
 
-@require_http_methods(["GET", "POST"])
-def incident_detail_view(request, pk):
-    """Incident detail page with timeline and chat."""
+def _incident_for_actor(request, pk):
+    """Incident + actor, or a 403 response when access is not allowed."""
     incident = get_object_or_404(
-        Incident.objects.select_related("fridge", "acked_by"),
+        Incident.objects.select_related("fridge", "acked_by", "closed_by"),
         pk=pk,
     )
     actor = get_actor(request)
-
-    # Check permission: actor must be chain member or admin, or operator with link
     if actor is None:
-        return _forbidden(request, "Accès opérateur ou administrateur requis.")
+        return None, None, _forbidden(
+            request, "Accès opérateur ou administrateur requis."
+        )
+    from core.permissions import can_acknowledge
 
-    # For now, allow chain members and admins to view
-    from core.permissions import can_acknowledge, is_admin
-    if not can_acknowledge(actor, incident) and not is_admin(actor):
-        return _forbidden(request, "Vous n'êtes pas autorisé à consulter cet incident.")
+    if not can_acknowledge(actor, incident):
+        return None, None, _forbidden(
+            request, "Vous n'êtes pas autorisé à consulter cet incident."
+        )
+    return incident, actor, None
 
-    # Get recent events for the timeline
-    events = incident.event_set.select_related("author").order_by("-created_at")[:50]
 
-    # Get recent messages (IncidentEvent with kind='message')
-    messages = incident.event_set.filter(kind="message").order_by("-created_at")[:20]
+@require_http_methods(["GET", "POST"])
+def incident_detail_view(request, pk):
+    """Incident detail page: unified timeline/chat, ack, counters, closure."""
+    from core.forms import CloseIncidentForm, MessageForm
+    from core.permissions import can_close_incident
+    from core.services.escalation import EscalationService
+
+    incident, actor, error_response = _incident_for_actor(request, pk)
+    if error_response is not None:
+        return error_response
 
     if request.method == "POST":
-        # Handle new message
-        from django import forms
-        class MessageForm(forms.Form):
-            message = forms.CharField(label="Message", widget=forms.Textarea(attrs={"rows": 3}))
-
         form = MessageForm(request.POST)
         if form.is_valid():
-            message_text = form.cleaned_data["message"]
-            # Create event
             IncidentEvent.objects.create(
                 incident=incident,
-                kind="message",
+                kind=IncidentEvent.Kind.MESSAGE,
                 author=actor,
-                body=message_text,
+                body=form.cleaned_data["message"].strip(),
                 metadata={},
             )
-            # Redirect to same page to avoid double submit
             return redirect("incident-detail", pk=incident.pk)
     else:
-        form = None
+        form = MessageForm()
 
+    events = incident.events.select_related("author").order_by("-created_at")[:50]
     context = {
         "incident": incident,
         "fridge": incident.fridge,
         "actor": actor,
         "events": events,
-        "messages": messages,
+        "last_event_id": events[0].pk if events else 0,
         "form": form,
+        "close_form": CloseIncidentForm(),
+        "can_close": can_close_incident(actor, incident),
+        "operator_counts": EscalationService.counts_by_operator(incident),
     }
     return render(request, "incident_detail.html", context)
+
+
+@require_http_methods(["GET"])
+def incident_timeline_view(request, pk):
+    """JSON polling endpoint: events with ``id > after`` (CC-13 repair)."""
+    incident, _actor, error_response = _incident_for_actor(request, pk)
+    if error_response is not None:
+        return error_response
+
+    try:
+        after_id = int(request.GET.get("after", "0"))
+    except (TypeError, ValueError):
+        after_id = 0
+
+    events = (
+        incident.events.select_related("author")
+        .filter(pk__gt=after_id)
+        .order_by("created_at", "pk")
+    )
+    return JsonResponse(
+        {
+            "new_events": [
+                {
+                    "id": event.pk,
+                    "kind": event.kind,
+                    "author": (
+                        event.author.get_full_name() or event.author.username
+                        if event.author is not None
+                        else None
+                    ),
+                    "body": event.body,
+                    "created_at": event.created_at.isoformat()
+                    if event.created_at
+                    else None,
+                }
+                for event in events
+            ]
+        }
+    )
+
+
+@require_POST
+def incident_close_view(request, pk):
+    """Administrative closure with comment (N2/N3 chain member or admin)."""
+    from core.Exceptions import IncidentCloseNotAllowedError
+    from core.forms import CloseIncidentForm
+    from core.services.incidents.closure import IncidentClosureService
+
+    incident, actor, error_response = _incident_for_actor(request, pk)
+    if error_response is not None:
+        return error_response
+
+    form = CloseIncidentForm(request.POST)
+    if not form.is_valid():
+        return _forbidden(request, "Un commentaire de clôture est requis.")
+
+    try:
+        IncidentClosureService().close(
+            incident, actor, form.cleaned_data["comment"]
+        )
+    except IncidentCloseNotAllowedError as exc:
+        return _forbidden(request, str(exc))
+
+    return redirect("incident-detail", pk=incident.pk)
 
 
 @require_http_methods(["GET"])

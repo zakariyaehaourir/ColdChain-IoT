@@ -52,6 +52,9 @@
                 <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors" href="/admin/">
                     Administration
                 </a>
+                <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors{% if active_page == 'operator-links' %} site-nav__link--active{% endif %}" href="{% url 'operator-links' %}">
+                    Liens opérateurs
+                </a>
             {% endif %}
             {% if user.is_authenticated %}
                 <div class="ml-auto inline-flex flex-wrap items-center gap-2 text-sm text-slate-600">

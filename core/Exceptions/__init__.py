@@ -3,6 +3,7 @@ from .escalation_exceptions import (
     InvalidAccessTokenError,
     InvalidAckTokenError,
 )
+from .incident_exceptions import IncidentCloseNotAllowedError
 from .ingestion_exceptions import (
     DeviceNotFoundError,
     IngestionError,
@@ -13,6 +14,7 @@ from .ingestion_exceptions import (
 __all__ = [
     "AckNotAllowedError",
     "DeviceNotFoundError",
+    "IncidentCloseNotAllowedError",
     "IngestionError",
     "InvalidAccessTokenError",
     "InvalidAckTokenError",

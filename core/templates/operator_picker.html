@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Accès opérateur | ColdChain{% endblock %}
+{% block heading %}Chaîne du froid{% endblock %}
+
+{% block content %}
+<section class="mx-auto w-full max-w-2xl p-6">
+    <h2 class="text-xl font-bold text-slate-900 mb-2">Qui êtes-vous ?</h2>
+    <p class="text-sm text-slate-500 mb-6">
+        Les opérateurs n'ont ni compte ni mot de passe : cliquez votre nom
+        pour ouvrir directement votre tableau de bord.
+    </p>
+
+    {% for operator in operators %}
+    <form method="post" action="/?next={{ next_url }}" class="mb-3">
+        {% csrf_token %}
+        <input type="hidden" name="operator_id" value="{{ operator.pk }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <button type="submit" class="w-full text-left rounded border border-slate-200 bg-white px-4 py-3 shadow-sm hover:shadow-md">
+            <span class="font-medium text-slate-900">{{ operator.get_full_name|default:operator.username }}</span>
+            <span class="block text-xs text-slate-500">{{ operator.email }}</span>
+        </button>
+    </form>
+    {% empty %}
+    <p class="text-slate-500">Aucun opérateur actif. Un administrateur doit d'abord créer les comptes opérateurs (rôle « Opérateur ») dans l'administration Django.</p>
+    {% endfor %}
+
+    <p class="mt-6 text-sm">
+        Administrateur ?
+        <a href="/admin/login/?next=/app/" class="text-sky-600 hover:underline">Se connecter</a>
+    </p>
+</section>
+{% endblock %}

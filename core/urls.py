@@ -8,15 +8,18 @@ from core.views import (
     home_view,
     incident_ack_link_view,
     incident_ack_view,
+    incident_close_view,
     incident_detail_view,
+    incident_timeline_view,
     incidents_list_view,
     operator_access_view,
+    operator_links_view,
     profile_view,
-    test_json_view,
+    root_view,
 )
 
 urlpatterns = [
-    path("", test_json_view, name="test_json"),
+    path("", root_view, name="root"),
     path(
         "access/<str:token>/",
         operator_access_view,
@@ -34,6 +37,16 @@ urlpatterns = [
         name="incidents-list",
     ),
     path(
+        "incidents/<int:pk>/close/",
+        incident_close_view,
+        name="incident-close",
+    ),
+    path(
+        "incidents/<int:pk>/timeline/",
+        incident_timeline_view,
+        name="incident-timeline",
+    ),
+    path(
         "incidents/<int:pk>/",
         incident_detail_view,
         name="incident-detail",
@@ -46,6 +59,8 @@ urlpatterns = [
     path("app/", home_view, name="home"),
     path("history/", history_view, name="history"),
     path("profile/", profile_view, name="profile"),
+    path("profil/", profile_view, name="profile-fr"),
+    path("operator-links/", operator_links_view, name="operator-links"),
     path("fridges/<int:pk>/", fridge_detail_view, name="fridge-detail"),
     path(
         "api/fridges/<int:pk>/series/",

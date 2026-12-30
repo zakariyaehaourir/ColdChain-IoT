@@ -40,7 +40,7 @@ npm run build:css
 | `admin` | Administrateur Django | `/admin/` (login par nom d'utilisateur **ou** e-mail) |
 | `op1` / `op2` / `op3` | Opérateurs N1/N2/N3 | accès applicatif **sans mot de passe** via lien personnel signé |
 
-Les opérateurs n'ont pas de page de connexion : un administrateur génère leur lien avec :
+Les opérateurs n'ont pas de page de connexion. En local, ils ouvrent la racine du site (`/`) et cliquent leur nom : accès direct à leur tableau de bord, sans mot de passe. Pour un accès à distance, un administrateur peut aussi leur transmettre un lien personnel signé (page « Liens opérateurs » de l'administration, ou) :
 
 ```bash
 python manage.py shell

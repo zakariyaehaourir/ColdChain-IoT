@@ -4,115 +4,129 @@
 {% block heading %}Incident {{ incident.id }}{% if incident.fridge %} - {{ incident.fridge.name }}{% endif %}{% endblock %}
 
 {% block content %}
-<section class="mx-auto w-full max-w-2xl p-6">
-
-    {% comment %--- En-tête incident ---%}
+<section class="mx-auto w-full max-w-3xl p-6">
     <div class="mb-6">
         <h2 class="text-2xl font-bold text-slate-900">{{ incident.get_type_display }}</h2>
         <p class="text-slate-500">Frigo : {{ incident.fridge.name }}{% if incident.fridge.location %} ({{ incident.fridge.location }}){% endif %}</p>
-
-        {% comment %--- Statut et excursion ---%}
-        <div class="mt-4 p-3 rounded{% if incident.current_level %} bg-amber-50{% else %} bg-slate-50{% endif %}">
-            <p class="font-medium text-slate-700">Statut</p>
-            <p class="text-xl{% if incident.current_level == 1 %} text-amber-600{% elif incident.current_level == 2 %} text-amber-700{% elif incident.current_level == 3 %} text-red-600{% endif %}">
-                {% if incident.current_level == 1 %}N1{% elif incident.current_level == 2 %}N1+N2{% elif incident.current_level == 3 %}N1+N2+N3{% endif %} -
-                {% if incident.current_level == 0 %}En plage{% else %}Hors plage{% endif %}
-            </p>
-        </div>
-
-        {% if incident.started_at %}
-        <p class="mt-2 text-sm text-slate-500">
-            Début : {{ incident.started_at|timesince }}
+        <p class="text-sm text-slate-500">
+            Début : {{ incident.started_at|date:"d/m/Y H:i" }} ({{ incident.started_at|timesince }})
+            {% if incident.ended_at %}— Terminé le {{ incident.ended_at|date:"d/m/Y H:i" }}{% else %}— En cours{% endif %}
         </p>
-        {% endif %}
-
-        {% if incident.alerted_5h_at %}
-        <p class="mt-1 text-xs text-amber-600">⚠️ Seuil 5 h atteint</p>
-        {% endif %}
-        {% if incident.alerted_8h_at %}
-        <p class="mt-1 text-xs text-amber-600">⚠️ Seuil 8 h atteint</p>
-        {% endif %}
-        {% if incident.alerted_10h_at %}
-        <p class="mt-1 text-xs text-red-600">🚨 Décompensé (10 h)</p>
-        {% endif %}
-        {% if incident.compromised_at %}
-        <p class="mt-1 text-xs text-red-600">⚠️ Compromis ({{ incident.compromised_at|timesince }})</p>
-        {% endif %}
+        <p class="mt-2 font-medium text-slate-700">
+            Niveau d'escalade :
+            {% if incident.current_level == 1 %}N1{% elif incident.current_level == 2 %}N1+N2{% elif incident.current_level == 3 %}N1+N2+N3{% endif %}
+        </p>
+        {% if incident.alerted_5h_at %}<p class="mt-1 text-xs text-amber-600">Seuil 5 h atteint</p>{% endif %}
+        {% if incident.alerted_8h_at %}<p class="mt-1 text-xs text-amber-600">Seuil 8 h atteint</p>{% endif %}
+        {% if incident.alerted_10h_at %}<p class="mt-1 text-xs text-red-600">Seuil 10 h atteint — réactifs compromis</p>{% endif %}
+        {% if incident.compromised_at %}<p class="mt-1 text-xs text-red-600">Compromis depuis le {{ incident.compromised_at|date:"d/m/Y H:i" }}</p>{% endif %}
     </div>
 
-    {% comment %--- Tableau de bord rapide ---%}
     <div class="grid grid-cols-2 gap-4 mb-6">
-        <div>
-            <p class="text-sm font-medium text-slate-700">Température</p>
-            <p class="text-2xl font-bold{% if incident.fridge.temp_min <= 8 and incident.fridge.temp_max >= 2 %} text-slate-900{% else %} text-red-600{% endif %}">
-                {{ incident.fridge.temp_min }}-{{ incident.fridge.temp_max }}°C
-            </p>
-        </div>
-        <div>
-            <p class="text-sm font-medium text-slate-700">Dernier ack</p>
-            <p class="text-lg{% if incident.acked_at %} text-amber-600{% else %} text-slate-400{% endif %}">
+        <div class="p-3 rounded border border-slate-200 bg-slate-50">
+            <p class="text-sm font-medium text-slate-700">Dernier acquittement</p>
+            <p class="text-lg">
                 {% if incident.acked_at %}{{ incident.acked_at|timesince }} par {{ incident.acked_by.get_full_name|default:incident.acked_by.username }}{% else %}Aucun{% endif %}
             </p>
+            {% if not incident.acked_at %}
+            <form method="post" action="{% url 'incident-ack' incident.pk %}" class="mt-2">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'incident-detail' incident.pk %}">
+                <button type="submit" class="rounded bg-amber-600 px-4 py-2 text-sm text-white hover:bg-amber-700">Je prends en charge</button>
+            </form>
+            {% endif %}
+        </div>
+        <div class="p-3 rounded border border-slate-200 bg-slate-50">
+            <p class="text-sm font-medium text-slate-700">Compteurs d'alertes</p>
+            {% for counter in operator_counts %}
+                <p class="text-sm">N{{ counter.level }} · {{ counter.username }} × {{ counter.count }}</p>
+            {% empty %}
+                <p class="text-sm text-slate-500">Aucune alerte envoyée</p>
+            {% endfor %}
         </div>
     </div>
 
-    {% comment %--- Timeline / Chat ---%}
-    <div class="h-[400px] overflow-y-auto mb-6 p-4 rounded border border-slate-200 bg-slate-50">
+    <div id="cloture" class="mb-6 p-3 rounded border border-slate-200 bg-slate-50">
+        <p class="text-sm font-medium text-slate-700">Clôture administrative</p>
+        {% if incident.closed_at %}
+            <p class="text-sm">Clôturé le {{ incident.closed_at|date:"d/m/Y H:i" }} par {{ incident.closed_by.get_full_name|default:incident.closed_by.username }} : {{ incident.close_comment }}</p>
+        {% elif can_close %}
+            <form method="post" action="{% url 'incident-close' incident.pk %}" class="mt-2">
+                {% csrf_token %}
+                {{ close_form.comment }}
+                <button type="submit" class="mt-2 rounded bg-slate-700 px-4 py-2 text-sm text-white hover:bg-slate-800">Clôturer avec ce commentaire</button>
+            </form>
+        {% else %}
+            <p class="text-sm text-slate-500">Clôture réservée à un membre N2/N3 de la chaîne ou à un administrateur.</p>
+        {% endif %}
+    </div>
+
+    <h3 class="text-lg font-semibold mb-3">Fil de l'incident</h3>
+    <div id="timeline" class="h-[400px] overflow-y-auto mb-6 p-4 rounded border border-slate-200 bg-slate-50">
         <div class="space-y-4">
             {% for event in events %}
-            <div class="px-2 py-2 rounded{% if event.kind == 'message' %} bg-amber-100{% elif event.kind == 'ack' %} bg-amber-200{% elif event.kind == 'notification_sent' %} bg-sky-100{% elif event.kind == 'escalated' %} bg-amber-100{% elif event.kind == 'back_in_range' %} bg-amber-50{% elif event.kind == 'closed' %} bg-green-50{% endif %} rounded">
-                <p class="text-xs font-medium{% if event.author %} text-slate-600{% else %} text-slate-400{% endif %}">
-                    {% if event.author %}{{ event.author.get_full_name|default:event.author.username }}{% else %}Système{% endif %}</p>
-                <p class="text-[10px] leading-none break-all{% if event.kind == 'message' %} font-medium{% else %}{% endif %}">
-                    {{ event.body|truncatewords:20 }}
+            <div class="px-2 py-2 rounded {% if event.kind == 'message' %}bg-amber-100{% elif event.kind == 'ack' %}bg-amber-200{% elif event.kind == 'closed' %}bg-green-50{% elif event.kind == 'escalated' %}bg-amber-50{% else %}bg-white{% endif %}">
+                <p class="text-xs font-medium text-slate-600">
+                    {% if event.author %}{{ event.author.get_full_name|default:event.author.username }}{% else %}Système{% endif %}
+                    · {{ event.get_kind_display }}
                 </p>
-                <p class="text-[10px] text-slate-400 line-through{% if event.kind in 'closed' %}{% else %}{% endif %}">
-                    {{ event.created_at|timesince }}
-                </p>
+                <p class="text-sm break-words">{{ event.body }}</p>
+                <p class="text-[11px] text-slate-400">{{ event.created_at|date:"d/m/Y H:i" }} ({{ event.created_at|timesince }})</p>
             </div>
             {% empty %}
             <p class="text-xs text-slate-500">Aucun événement pour l'instant</p>
+            {% endfor %}
         </div>
     </div>
 
-    {% comment %--- Formulaire message ---%}
-    {% if actor %}
     <form method="post" action="{% url 'incident-detail' incident.pk %}" class="mt-4">
         {% csrf_token %}
-        <div class="flex gap-2">
-            <input type="text" name="message" placeholder="Tapez un message..." class="flex-1 rounded border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
-            <button type="submit" class="rounded bg-sky-600 px-4 py-2 text-sm text-white hover:bg-sky-700">
-                Envoyer
-            </button>
-        </div>
+        {{ form.message }}
+        {% if form.message.errors %}<p class="text-sm text-red-600">{{ form.message.errors }}</p>{% endif %}
+        <button type="submit" class="mt-2 rounded bg-sky-600 px-4 py-2 text-sm text-white hover:bg-sky-700">Envoyer le message</button>
     </form>
-    {% endif %}
-
 </section>
 
 <script>
-// Timeline polling toutes les 10 secondes
-function loadTimeline() {
-    fetch(`/incidents/${{ incident.id }}/timeline/?after={{ events.0.id if events.length else 0 }}`)
-        .then(response => response.json())
-        .then(data => {
-            const container = document.querySelector('.h-[400px] overflow-y-auto');
-            if (data.new_events && data.new_events.length > 0) {
-                data.new_events.forEach(event => {
-                    const div = document.createElement('div');
-                    div.className = `px-2 py-2 rounded${event.kind === 'message' ? ' bg-amber-100' : ''}`;
-                    div.innerHTML = \`
-                        <p class="text-xs font-medium">${event.author ? event.author.get_full_name || event.author.username : 'Système'}</p>
-                        <p class="text-[10px] break-all">${event.body}</p>
-                        <p class="text-[10px] text-slate-400">${event.created_at}</p>
-                    \`;
-                    container.insertBefore(div, container.firstChild);
-                });
-            }
-        })
-        .catch(err => console.error('Timeline error:', err));
-}
+(function () {
+    var lastEventId = {{ last_event_id }};
+    var timeline = document.getElementById("timeline");
+    var list = timeline ? timeline.querySelector(".space-y-4") : null;
+    if (!list) { return; }
 
-setInterval(loadTimeline, 10000);
-loadTimeline();
+    function addEvent(event) {
+        var wrapper = document.createElement("div");
+        wrapper.className = "px-2 py-2 rounded bg-amber-100";
+        var author = document.createElement("p");
+        author.className = "text-xs font-medium text-slate-600";
+        author.textContent = (event.author || "Système") + " · Message";
+        var body = document.createElement("p");
+        body.className = "text-sm break-words";
+        body.textContent = event.body || "";
+        var meta = document.createElement("p");
+        meta.className = "text-[11px] text-slate-400";
+        meta.textContent = event.created_at || "";
+        wrapper.appendChild(author);
+        wrapper.appendChild(body);
+        wrapper.appendChild(meta);
+        list.insertBefore(wrapper, list.firstChild);
+        if (event.id > lastEventId) { lastEventId = event.id; }
+    }
+
+    function poll() {
+        fetch("{% url 'incident-timeline' incident.pk %}?after=" + lastEventId, {
+            headers: { "Accept": "application/json" }
+        }).then(function (response) {
+            if (!response.ok) { return null; }
+            return response.json();
+        }).then(function (data) {
+            if (data && data.new_events) {
+                data.new_events.slice().reverse().forEach(addEvent);
+            }
+        }).catch(function (err) { console.error("Timeline error:", err); });
+    }
+
+    setInterval(poll, 10000);
+}());
 </script>
+{% endblock %}

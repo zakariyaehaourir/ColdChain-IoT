@@ -149,15 +149,12 @@ class OperatorAccessLinkTests(TestCase):
         )
 
     def test_anonymous_cannot_access_app_or_history(self):
-        # Anonymous users must not access /app/ or /history/ without a signed operator link
+        # Anonymous visitors are redirected to the direct operator picker
+        # at "/" (no account/password for operators), never shown data.
         for path in ("/app/", "/history/"):
             response = self.client.get(path)
-            self.assertEqual(response.status_code, 403)
-            self.assertTemplateUsed(response, "403.html")
-            # The 403 page must include the message about using a personal link
-            content = response.content.decode("utf-8")
-            # Check for the phrase (HTML entity &#x27; for apostrophe may prevent direct match)
-            self.assertIn("Utilisez votre lien d", content)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response["Location"], f"/?next={path}")
 
         # After opening a valid operator access link, pages are accessible
         self.client.get(OperatorAccessService().build_path(self.user))
@@ -324,7 +321,7 @@ class OperatorAccessLinkTests(TestCase):
         incident.refresh_from_db()
         self.assertIsNone(incident.acked_at)
 
-    def test_page_uses_403_template_for_anonymous_html_ack(self):
+    def test_anonymous_html_ack_redirects_to_operator_picker(self):
         fridge = Fridge.objects.create(name="Frigo A")
         incident = Incident.objects.create(
             fridge=fridge,
@@ -333,8 +330,10 @@ class OperatorAccessLinkTests(TestCase):
 
         response = self.client.post(f"/incidents/{incident.pk}/ack/")
 
-        self.assertEqual(response.status_code, 403)
-        self.assertTemplateUsed(response, "403.html")
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith("/?next="))
+        incident.refresh_from_db()
+        self.assertIsNone(incident.acked_at)
 
 
 class PermissionHelperTests(TestCase):
