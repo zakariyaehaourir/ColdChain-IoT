@@ -109,13 +109,17 @@ Interface en français, responsive, utilisable sur téléphone. MVP d'abord, ext
 - **Seuils journalisés** : toute modification de `temp_min`/`temp_max`/`hum_min`/`hum_max`/`max_excursion_h`/`offline_after_min`/`confirm_after` d'un frigo dans l'admin crée un `EventLog` (`fridge_thresholds_changed`, acteur = admin connecté, détails ancien/nouveau par champ) ; un enregistrement sans changement de seuil n'en crée pas.
 - **Journal en lecture seule** : `EventLogAdmin` sans ajout/modification/suppression (page détail consultable, champs en lecture seule, aucun POST n'altère une entrée).
 
+### Profil & canaux (CC-19)
+- `GET/POST /profile/` (`profile_view`) : page libre-service pour tout acteur (admin connecté ou opérateur en session par lien signé), lien « Profil » dans la navigation, fil d'Ariane dédié. Edite **uniquement son propre** profil : `phone`, `ntfy_topic`, `receives_email` (coordonnées + canaux). Le nom d'utilisateur, l'e-mail et le `role` restent gérés dans `/admin/` (un POST avec `role=admin` est ignoré).
+- `ProfileService` (`core/services/profile.py`) : liste blanche `EDITABLE_FIELDS`, injection sans état HTTP ; `ProfileForm` (`core/forms.py`) pour la validation ; message de confirmation après enregistrement (PRG).
+
 ### Worker d'alertes (CC-06/CC-07/CC-08)
 - `AlertEngine` (`core/services/alert_engine.py`) : `tick(now=None) -> TickResult(at, offline_opened, escalation_cycles, thresholds_triggered, notifications_enqueued, notifications_processed, notifications_sent, notifications_failed)` ; ordre du tick : `IncidentService.detect_offline` → `EscalationService.process_due` → `NotificationDispatcher.dispatch_pending`, idempotent sur plusieurs ticks. Les appareils du frigo passé hors ligne sont marqués `Device.status=OFFLINE` (remis `ONLINE` à la mesure suivante par l'ingestion).
 - Commande `python manage.py run_alert_engine` (`--once`, `--interval`, défaut `settings.ALERT_ENGINE_INTERVAL_SECONDS=30`), arrêt propre sur Ctrl+C. Log stdout résumé par tick (incidents hors ligne, cycles d'escalade, seuils, notifications enfilées/envoyées/échouées).
 - Service Docker Compose `alert_engine` (`python manage.py run_alert_engine`) ajouté dans `docker-compose.yml`.
 
 ### Tests actuels
-- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`, `test_ntfy.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), accès opérateur sans login + rôles/permissions + admin (`test_auth.py`), détail frigo + graphiques (`test_fridges.py`), historique paginé + CSV (`test_history.py`), administration Django (`test_admin.py`), pages legacy. 238 tests verts.
+- `core/test/` : modèles/migration/seed, ingestion HTTP + MQTT (`test_ingestion.py`, `test_mqtt.py`), règles et moteur d'incidents (`test_incidents.py`), worker et hors ligne (`test_alert_engine.py`), canaux et outbox (`test_notifications.py`, `test_email_template.py`, `test_ntfy.py`), escalade/acquittement/paliers/idempotence (`test_escalation.py`), page mobile et endpoint d'acquittement (`test_ack.py`), accès opérateur sans login + rôles/permissions + admin (`test_auth.py`), détail frigo + graphiques (`test_fridges.py`), historique paginé + CSV (`test_history.py`), administration Django (`test_admin.py`), profil & canaux (`test_profile.py`), pages legacy. 246 tests verts.
 
 ### Dettes connues
 - Page `/history/` migrée vers `Measurement` en CC-16 ; l'ancien modèle `FridgeSensor` ne sert plus qu'aux tests legacy de migration et sera supprimé lors d'un nettoyage ultérieur.

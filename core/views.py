@@ -116,6 +116,47 @@ HISTORY_CSV_COLUMNS = (
 )
 
 
+@require_http_methods(["GET", "POST"])
+def profile_view(request):
+    """Self-service profile & notification channels (CC-19).
+
+    Available to any actor (Django admin session or signed-link operator),
+    edits only the actor's own profile. Role/e-mail/username stay managed
+    in the Django admin.
+    """
+    from django.contrib import messages
+
+    from core.forms import ProfileForm
+    from core.services.profile import ProfileService
+
+    actor = get_actor(request)
+    if actor is None:
+        return _forbidden(
+            request,
+            "Utilisez votre lien d'accès personnel ou connectez-vous comme administrateur.",
+        )
+
+    service = ProfileService()
+    profile = service.get_or_create_profile(actor)
+
+    if request.method == "POST":
+        form = ProfileForm(request.POST, instance=profile)
+        if form.is_valid():
+            service.update_profile(actor, form.cleaned_data)
+            messages.success(request, "Profil mis à jour.")
+            return redirect("profile")
+    else:
+        form = ProfileForm(instance=profile)
+
+    context = {
+        "form": form,
+        "profile": profile,
+        "actor": actor,
+        "active_page": "profile",
+    }
+    return render(request, "profile.html", context)
+
+
 def history_view(request):
     """Paginated, filtered measurement history (CC-16), with CSV export.
 

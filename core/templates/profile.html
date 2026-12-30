@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Profil | Chaîne du froid{% endblock %}
+{% block heading %}Mon profil{% endblock %}
+
+{% block content %}
+    <section class="measurements" aria-labelledby="profile-title">
+        {% if messages %}
+            <ul class="profile-messages">
+                {% for message in messages %}
+                    <li>{{ message }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+
+        <div class="section-header">
+            <div>
+                <h2 id="profile-title">Coordonnées et canaux de notification</h2>
+                <p>
+                    {{ actor.get_full_name|default:actor.username }} ({{ actor.email }})
+                    — rôle : {{ profile.get_role_display }}
+                </p>
+                <p class="text-sm text-slate-500">
+                    Le nom d'utilisateur, l'e-mail et le rôle se gèrent dans l'administration Django.
+                </p>
+            </div>
+        </div>
+
+        <form method="post" action="{% url 'profile' %}" class="profile-form">
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+                <p class="profile-errors">{{ form.non_field_errors }}</p>
+            {% endif %}
+
+            <div class="form-row">
+                <label for="{{ form.phone.id_for_label }}">{{ form.phone.label }}</label>
+                {{ form.phone }}
+                {% if form.phone.errors %}<p class="profile-errors">{{ form.phone.errors }}</p>{% endif %}
+            </div>
+
+            <div class="form-row">
+                <label for="{{ form.ntfy_topic.id_for_label }}">{{ form.ntfy_topic.label }}</label>
+                {{ form.ntfy_topic }}
+                {% if form.ntfy_topic.help_text %}<p class="text-sm text-slate-500">{{ form.ntfy_topic.help_text }}</p>{% endif %}
+                {% if form.ntfy_topic.errors %}<p class="profile-errors">{{ form.ntfy_topic.errors }}</p>{% endif %}
+            </div>
+
+            <div class="form-row">
+                <label for="{{ form.receives_email.id_for_label }}">
+                    {{ form.receives_email }} {{ form.receives_email.label }}
+                </label>
+                {% if form.receives_email.errors %}<p class="profile-errors">{{ form.receives_email.errors }}</p>{% endif %}
+            </div>
+
+            <button type="submit">Enregistrer</button>
+        </form>
+    </section>
+{% endblock %}

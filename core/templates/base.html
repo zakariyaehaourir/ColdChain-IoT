@@ -42,6 +42,12 @@
                 </svg>
                 Historique
             </a>
+            {% if user.is_authenticated or operator %}
+            <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors{% if active_page == 'profile' %} site-nav__link--active{% endif %}"
+               href="{% url 'profile' %}"{% if active_page == 'profile' %} aria-current="page"{% endif %}>
+                Profil
+            </a>
+            {% endif %}
             {% if user.is_authenticated and user.is_staff %}
                 <a class="site-nav__link inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors" href="/admin/">
                     Administration
@@ -67,7 +73,7 @@
         <nav class="breadcrumbs flex items-center gap-2 text-sm" aria-label="Fil d’Ariane">
             <a href="{% url 'home' %}">Accueil</a>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{% if active_page == 'history' %}Historique{% else %}Tableau de bord{% endif %}</span>
+            <span aria-current="page">{% if active_page == 'history' %}Historique{% elif active_page == 'profile' %}Profil{% else %}Tableau de bord{% endif %}</span>
         </nav>
 
         {% block content %}{% endblock %}

@@ -11,6 +11,7 @@ from core.views import (
     incident_detail_view,
     incidents_list_view,
     operator_access_view,
+    profile_view,
     test_json_view,
 )
 
@@ -44,6 +45,7 @@ urlpatterns = [
     ),
     path("app/", home_view, name="home"),
     path("history/", history_view, name="history"),
+    path("profile/", profile_view, name="profile"),
     path("fridges/<int:pk>/", fridge_detail_view, name="fridge-detail"),
     path(
         "api/fridges/<int:pk>/series/",
