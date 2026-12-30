@@ -53,10 +53,10 @@ class HistoryViewTests(TestCase):
 
     # -- access / scope ---------------------------------------------------
 
-    def test_anonymous_is_redirected_to_operator_picker(self):
+    def test_anonymous_is_redirected_to_login(self):
         response = self.client.get("/history/")
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/?next=/history/")
+        self.assertEqual(response["Location"], "/login/?next=/history/")
 
     def test_empty_state_when_no_measurements(self):
         Measurement.objects.all().delete()

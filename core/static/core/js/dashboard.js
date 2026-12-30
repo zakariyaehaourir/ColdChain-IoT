@@ -17,35 +17,43 @@ if (searchInput && historyRows.length && noSearchResults) {
     });
 }
 
-const latestAge = document.querySelector("#latest-age");
-
-if (latestAge) {
-    const receivedAt = new Date(latestAge.dateTime);
-
-    if (!Number.isNaN(receivedAt.getTime())) {
-        const formatAge = () => {
-            const seconds = Math.max(0, Math.floor((Date.now() - receivedAt.getTime()) / 1000));
-            let age;
-
-            if (seconds < 60) {
-                age = seconds <= 1 ? "quelques secondes" : `${seconds} s`;
-            } else if (seconds < 3600) {
-                const minutes = Math.floor(seconds / 60);
-                const remainingSeconds = seconds % 60;
-                age = `${minutes} min${remainingSeconds ? ` ${remainingSeconds} s` : ""}`;
-            } else if (seconds < 86400) {
-                const hours = Math.floor(seconds / 3600);
-                const remainingMinutes = Math.floor((seconds % 3600) / 60);
-                age = `${hours} h${remainingMinutes ? ` ${remainingMinutes} min` : ""}`;
-            } else {
-                const days = Math.floor(seconds / 86400);
-                age = `${days} jour${days > 1 ? "s" : ""}`;
-            }
-
-            latestAge.textContent = `Il y a ${age}`;
-        };
-
-        formatAge();
-        window.setInterval(formatAge, 1000);
+function formatAge(seconds) {
+    if (seconds <= 1) {
+        return "quelques secondes";
     }
+    if (seconds < 60) {
+        return `${seconds} s`;
+    }
+    if (seconds < 3600) {
+        const minutes = Math.floor(seconds / 60);
+        const remainingSeconds = seconds % 60;
+        return `${minutes} min${remainingSeconds ? ` ${remainingSeconds} s` : ""}`;
+    }
+    if (seconds < 86400) {
+        const hours = Math.floor(seconds / 3600);
+        const remainingMinutes = Math.floor((seconds % 3600) / 60);
+        return `${hours} h${remainingMinutes ? ` ${remainingMinutes} min` : ""}`;
+    }
+    const days = Math.floor(seconds / 86400);
+    return `${days} jour${days > 1 ? "s" : ""}`;
+}
+
+const syncTimes = document.querySelectorAll("time[data-sync-age]");
+
+if (syncTimes.length) {
+    const updateSyncAges = () => {
+        const now = Date.now();
+
+        syncTimes.forEach((element) => {
+            const receivedAt = new Date(element.dateTime);
+            if (Number.isNaN(receivedAt.getTime())) {
+                return;
+            }
+            const seconds = Math.max(0, Math.floor((now - receivedAt.getTime()) / 1000));
+            element.textContent = `Il y a ${formatAge(seconds)}`;
+        });
+    };
+
+    updateSyncAges();
+    window.setInterval(updateSyncAges, 1000);
 }

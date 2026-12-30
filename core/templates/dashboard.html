@@ -1,29 +1,44 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Tableau de bord | ColdChain{% endblock %}
 {% block heading %}Tableau de bord{% endblock %}
 
 {% block content %}
 <section class="mx-auto w-full max-w-7xl px-4 py-6">
-    <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-
-        {% for fridge in fridges %}
-        {% with actor=actor %}
-        {% include "fridge_card.html" with fridge=fridge actor=actor %}
-        {% endwith %}
-        {% endfor %}
-
-    </div>
-
-    {% if fridges|length == 0 %}
-    <div class="col-span-full text-center py-12">
-        <p class="text-slate-500">Aucun frigo accessible</p>
-        {% if actor.is_staff %}
-        <p class="mt-2 text-sm text-slate-600">
-            Ajoutez des frigos via l'admin Django (/admin/) ou donnez un accès signé à un opérateur.
-        </p>
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h2 class="text-2xl font-bold text-slate-900">Surveillance des frigos</h2>
+            <p class="text-sm text-slate-500">
+                Dernières mesures de température et d'humidité des frigos accessibles.
+            </p>
+        </div>
+        {% if latest_sync_at %}
+        <span class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-900">
+            <span class="inline-block h-2 w-2 rounded-full bg-emerald-600" aria-hidden="true"></span>
+            Dernière synchro
+            <time datetime="{{ latest_sync_at|date:'c' }}" title="{{ latest_sync_at|date:'d/m/Y H:i:s' }}" data-sync-age>Il y a {{ latest_sync_age }}</time>
+        </span>
         {% endif %}
     </div>
-    {% endif %}
+
+    <div class="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+        {% for card in cards %}
+            {% include "fridge_card.html" with card=card actor=actor %}
+        {% empty %}
+        <div class="col-span-full rounded-xl border border-slate-200 bg-white px-6 py-12 text-center shadow-sm">
+            <p class="text-slate-500">Aucun frigo accessible</p>
+            {% if actor and actor.is_staff %}
+            <p class="mt-2 text-sm text-slate-600">
+                Ajoutez des frigos via l'admin Django (/admin/) ou donnez un accès signé à un opérateur.
+            </p>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{% static 'core/js/dashboard.js' %}" defer></script>
 {% endblock %}

@@ -1,3 +1,4 @@
+from django.contrib.auth import views as auth_views
 from django.urls import path
 
 from core.api import MeasurementIngestView
@@ -12,6 +13,7 @@ from core.views import (
     incident_detail_view,
     incident_timeline_view,
     incidents_list_view,
+    logout_view,
     operator_access_view,
     operator_links_view,
     profile_view,
@@ -20,6 +22,15 @@ from core.views import (
 
 urlpatterns = [
     path("", root_view, name="root"),
+    path(
+        "login/",
+        auth_views.LoginView.as_view(
+            template_name="login.html",
+            redirect_authenticated_user=True,
+        ),
+        name="login",
+    ),
+    path("logout/", logout_view, name="logout"),
     path(
         "access/<str:token>/",
         operator_access_view,

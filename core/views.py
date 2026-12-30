@@ -1,6 +1,7 @@
 import csv
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.views import redirect_to_login
 from django.core.paginator import Paginator
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,74 +26,57 @@ from core.services.operator_access import (
 User = get_user_model()
 
 
-def root_view(request):
-    """Direct entry point (user decision, local use): pick your operator.
+def _direct_actor(request):
+    """Current actor (Django-authenticated user or legacy signed session)."""
+    return get_actor(request)
 
-    Operators have no account/password. An anonymous visitor at ``/``
-    chooses an active operator; one click (POST) opens that operator's
-    scoped session and lands on the dashboard (or a safe ``next``).
-    Anyone on the local network can impersonate an operator here — this
-    is a deliberate local/Docker convenience, not internet-facing auth;
-    the signed personal links (``/access/<token>/``) remain available.
-    """
-    actor = get_actor(request)
-    next_url = request.GET.get("next") or request.POST.get("next") or ""
-    safe_next = ""
+
+def _login_redirect(request):
+    """Send an anonymous visitor to the login page, preserving ``next``."""
+    return redirect_to_login(request.get_full_path(), login_url="login")
+
+
+@require_http_methods(["GET", "POST"])
+def logout_view(request):
+    """Log out the current user (and any legacy signed operator session)."""
+    from django.contrib.auth import logout
+
+    from core.services.operator_access import clear_operator_session
+
+    clear_operator_session(request)
+    logout(request)
+    return redirect("login")
+
+
+def root_view(request):
+    """Application entry: dashboard when logged in, otherwise login page."""
+    actor = _direct_actor(request)
+    if actor is None:
+        return _login_redirect(request)
+    next_url = request.GET.get("next") or ""
     if next_url and url_has_allowed_host_and_scheme(
         next_url,
         allowed_hosts={request.get_host()},
         require_https=request.is_secure(),
     ):
-        safe_next = next_url
-
-    if request.method == "POST":
-        from core.models import Profile
-
-        try:
-            operator_id = int(request.POST.get("operator_id", ""))
-        except (TypeError, ValueError):
-            operator_id = None
-        operator = (
-            User.objects.filter(
-                pk=operator_id, is_active=True, profile__role=Profile.Role.OPERATOR
-            ).first()
-            if operator_id is not None
-            else None
-        )
-        if operator is None:
-            return _forbidden(request, "Opérateur introuvable ou inactif.")
-        open_operator_session(request, operator)
-        return redirect(safe_next or "home")
-
-    if actor is not None:
-        return redirect(safe_next or "home")
-
-    from core.models import Profile
-
-    operators = (
-        User.objects.filter(is_active=True, profile__role=Profile.Role.OPERATOR)
-        .select_related("profile")
-        .order_by("username")
-    )
-    return render(
-        request,
-        "operator_picker.html",
-        {"operators": operators, "next_url": safe_next},
-    )
+        return redirect(next_url)
+    return redirect("home")
 
 
 @require_http_methods(["GET"])
 def operator_links_view(request):
-    """Admin-only page listing each operator's personal access link.
+    """Admin-only page listing each operator's optional personal link.
 
-    Operators have no account/password: an administrator copies the
-    signed link for the operator, who opens it to start a scoped session.
+    Operators normally log in with their Django account created in /admin/.
+    An administrator can still copy a signed link to open a scoped session.
     """
     from core.models import Profile
     from core.permissions import is_admin
 
     actor = get_actor(request)
-    if actor is None or not is_admin(actor):
+    if actor is None:
+        return _login_redirect(request)
+    if not is_admin(actor):
         return _forbidden(
             request,
             "Seul un administrateur peut générer les liens d'accès opérateurs.",
@@ -122,22 +106,25 @@ def operator_links_view(request):
 
 
 def home_view(request):
-    actor = get_actor(request)
+    from django.utils import timezone
+
+    from core.services.dashboard import DashboardService, format_age
+
+    actor = _direct_actor(request)
     if actor is None:
-        return _forbidden(
-            request,
-            "Utilisez votre lien d'accès personnel ou connectez-vous comme administrateur.",
-        )
-    fridges = list(accessible_fridges(actor))
-    for fridge in fridges:
-        fridge.last_measurement = fridge.measurements.order_by("-received_at").first()
-        fridge.active_incident = (
-            fridge.incidents.filter(ended_at__isnull=True)
-            .order_by("-started_at")
-            .first()
-        )
+        return _login_redirect(request)
+    cards = DashboardService().cards_for(actor)
+    latest_sync_at = max(
+        (card.sync_at for card in cards if card.sync_at is not None),
+        default=None,
+    )
     context = {
-        "fridges": fridges,
+        "cards": cards,
+        "fridges": [card.fridge for card in cards],
+        "latest_sync_at": latest_sync_at,
+        "latest_sync_age": (
+            format_age(timezone.now() - latest_sync_at) if latest_sync_at else ""
+        ),
         "active_page": "dashboard",
         "actor": actor,
     }
@@ -146,7 +133,7 @@ def home_view(request):
 
 def incidents_list_view(request):
     """Liste des incidents avec filtres et clôture."""
-    actor = get_actor(request)
+    actor = _direct_actor(request)
     if actor is None:
         return _forbidden(
             request,
@@ -197,6 +184,7 @@ def incidents_list_view(request):
         "date_from": request.GET.get("date_from", ""),
         "date_to": request.GET.get("date_to", ""),
         "fridges": accessible_fridges(actor),
+        "active_page": "incidents",
     }
     return render(request, "incidents_list.html", context)
 
@@ -226,7 +214,7 @@ def profile_view(request):
     from core.forms import ProfileForm
     from core.services.profile import ProfileService
 
-    actor = get_actor(request)
+    actor = _direct_actor(request)
     if actor is None:
         return _forbidden(
             request,
@@ -261,7 +249,7 @@ def history_view(request):
     export always matches what is displayed. Visibility is scoped to the
     actor's accessible fridges by ``MeasurementHistoryService``.
     """
-    actor = get_actor(request)
+    actor = _direct_actor(request)
     if actor is None:
         return _forbidden(
             request,
@@ -358,12 +346,7 @@ def _forbidden(request, detail: str):
     if _wants_json(request):
         return JsonResponse({"detail": detail}, status=403)
     if get_actor(request) is None:
-        # No session at all: direct access via the operator picker at "/"
-        # instead of a dead-end refusal page (user decision).
-        from urllib.parse import quote
-
-        next_url = quote(request.get_full_path(), safe="/")
-        return redirect(f"/?next={next_url}")
+        return _login_redirect(request)
     return render(request, "403.html", {"detail": detail}, status=403)
 
 
@@ -506,7 +489,7 @@ def _incident_for_actor(request, pk):
         Incident.objects.select_related("fridge", "acked_by", "closed_by"),
         pk=pk,
     )
-    actor = get_actor(request)
+    actor = _direct_actor(request)
     if actor is None:
         return None, None, _forbidden(
             request, "Accès opérateur ou administrateur requis."
@@ -627,7 +610,7 @@ def incident_close_view(request, pk):
 @require_http_methods(["GET"])
 def fridge_detail_view(request, pk):
     """Détail frigo : statistiques + 2 graphiques (temp/humidité) + filtres."""
-    actor = get_actor(request)
+    actor = _direct_actor(request)
     if actor is None:
         return _forbidden(
             request,

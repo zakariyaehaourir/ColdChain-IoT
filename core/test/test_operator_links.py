@@ -1,8 +1,7 @@
-"""Entry-flow repair: operators have no account — admin sends a signed link.
+"""Entry flow: accounts created in /admin/ log in with username/email + password.
 
-Covers the reported dead end: anonymous visits to /app/ must show how to
-proceed, administrators get a page listing/ copying operator links, and
-opening such a link really opens the dashboard session.
+Anonymous visitors go to /login/. Signed personal links remain available as
+an additional password-less path, and administrators can list/copy them.
 """
 
 from django.contrib.auth import get_user_model
@@ -29,18 +28,17 @@ class OperatorLinksFlowTests(TestCase):
         self.fridge = Fridge.objects.create(name="Frigo Lab")
         EscalationChain.objects.create(fridge=self.fridge, level=1, user=self.operator)
 
-    def test_anonymous_is_redirected_to_direct_operator_picker(self):
+    def test_anonymous_is_redirected_to_login(self):
         response = self.client.get("/app/")
 
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/?next=/app/")
+        self.assertEqual(response["Location"], "/login/?next=/app/")
 
-    def test_root_shows_picker_to_anonymous(self):
+    def test_root_redirects_anonymous_to_login(self):
         response = self.client.get("/")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "operator_picker.html")
-        self.assertContains(response, "op1")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/login/?next=/")
 
     def test_root_redirects_logged_actor_to_dashboard(self):
         self.client.force_login(self.admin)
@@ -50,19 +48,46 @@ class OperatorLinksFlowTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], "/app/")
 
-    def test_picking_operator_opens_dashboard_directly(self):
+    def test_login_with_operator_credentials_opens_dashboard(self):
         response = self.client.post(
-            "/",
-            {"operator_id": str(self.operator.pk), "next": "/app/"},
+            "/login/",
+            {
+                "username": "op1",
+                "password": "strong-pass-123",
+                "next": "/app/",
+            },
         )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], "/app/")
-        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertIn("_auth_user_id", self.client.session)
 
         dashboard = self.client.get("/app/")
         self.assertEqual(dashboard.status_code, 200)
         self.assertContains(dashboard, "Frigo Lab")
+        self.assertContains(dashboard, "Température")
+        self.assertContains(dashboard, "Humidité")
+        self.assertContains(dashboard, "Dernière synchro")
+
+    def test_login_with_email_also_works(self):
+        response = self.client.post(
+            "/login/",
+            {
+                "username": "op1@example.com",
+                "password": "strong-pass-123",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/app/")
+        self.assertIn("_auth_user_id", self.client.session)
+
+    def test_login_page_is_the_entry_point(self):
+        response = self.client.get("/login/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "login.html")
+        self.assertContains(response, "Se connecter")
 
     def test_french_profile_alias(self):
         self.client.force_login(self.admin)

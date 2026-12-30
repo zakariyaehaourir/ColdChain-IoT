@@ -242,7 +242,8 @@ class IncidentAckEndpointTests(AckTestCase):
             {"next": "/app/"},
         )
         self.assertNotEqual(response.status_code, 200)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith("/login/?next="))
 
         self.client.force_login(self.n2)
         fridge_b = Fridge.objects.create(name="Frigo B")

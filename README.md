@@ -37,10 +37,12 @@ npm run build:css
 
 | Utilisateur | Rôle | Usage |
 |---|---|---|
-| `admin` | Administrateur Django | `/admin/` (login par nom d'utilisateur **ou** e-mail) |
-| `op1` / `op2` / `op3` | Opérateurs N1/N2/N3 | accès applicatif **sans mot de passe** via lien personnel signé |
+| `admin` | Administrateur Django | `/admin/` et application (login par nom d'utilisateur **ou** e-mail) |
+| `op1` / `op2` / `op3` | Opérateurs N1/N2/N3 | connexion applicative avec nom d'utilisateur (ou e-mail) + mot de passe créés par l'admin |
 
-Les opérateurs n'ont pas de page de connexion. En local, ils ouvrent la racine du site (`/`) et cliquent leur nom : accès direct à leur tableau de bord, sans mot de passe. Pour un accès à distance, un administrateur peut aussi leur transmettre un lien personnel signé (page « Liens opérateurs » de l'administration, ou) :
+L'application s'ouvre sur la page de connexion (`/login/`). Chaque opérateur dispose d'un compte Django créé par un administrateur dans `/admin/` et se connecte avec son nom d'utilisateur (ou e-mail) et son mot de passe ; après connexion, il arrive directement sur son tableau de bord. La déconnexion se fait depuis la barre de navigation (`/logout/`). Chaque utilisateur peut modifier téléphone, topic ntfy et réception e-mail sur `/profile/`.
+
+Un lien personnel signé reste disponible en option pour un accès sans mot de passe (page « Liens opérateurs » de l'administration, ou) :
 
 ```bash
 python manage.py shell
@@ -49,7 +51,7 @@ python manage.py shell
 >>> print(OperatorAccessService().build_url(User.objects.get(username="op1")))
 ```
 
-Le lien ouvre une session scopée (7 jours par défaut) vers le tableau de bord. Chaque utilisateur peut ensuite modifier téléphone, topic ntfy et réception e-mail sur `/profile/`.
+Le lien ouvre une session scopée (7 jours par défaut) vers le tableau de bord.
 
 ## Administration (`/admin/` uniquement)
 

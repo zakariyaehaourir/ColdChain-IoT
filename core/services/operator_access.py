@@ -24,10 +24,11 @@ class AccessToken:
 
 
 class OperatorAccessService:
-    """Signed access links so operators use the app without a password.
+    """Signed personal access links kept as an optional password-less path.
 
-    Operators receive a personal signed link; opening it validates the token
-    and opens a scoped operator session. No username/password is involved.
+    Operators normally log in with the username/email and password created by
+    an administrator in /admin/. A personal signed link can still open a
+    scoped operator session directly when one is issued.
     """
 
     def __init__(

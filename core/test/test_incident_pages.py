@@ -93,10 +93,10 @@ class IncidentPagesTests(TestCase):
         # Admin sees Frigo B in the filter dropdown, but not as a result row.
         self.assertEqual(list(response.context["page_obj"]), [self.incident_a])
 
-    def test_list_anonymous_redirected_to_operator_picker(self):
+    def test_list_anonymous_redirected_to_login(self):
         response = self.client.get("/incidents/")
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/?next=/incidents/")
+        self.assertEqual(response["Location"], "/login/?next=/incidents/")
 
     # -- detail page ---------------------------------------------------------
 

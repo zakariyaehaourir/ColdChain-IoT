@@ -97,14 +97,17 @@ DATABASES = {
 }
 
 
-# Authentication: admin uses Django admin (/admin/), operators use signed links.
-# The e-mail backend lets admins log in to /admin/ with their e-mail too.
+# Authentication: operators and administrators use Django sessions with the
+# username/e-mail + password accounts created by an administrator in /admin/.
+# The e-mail backend lets them log in with their e-mail too.
 AUTHENTICATION_BACKENDS = [
     "core.auth_backends.EmailBackend",
     "django.contrib.auth.backends.ModelBackend",
 ]
 
-LOGIN_URL = "admin:login"
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "home"
+LOGOUT_REDIRECT_URL = "login"
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
@@ -199,6 +202,7 @@ OPERATOR_LINK_MAX_AGE_SECONDS = env.int(
     "OPERATOR_LINK_MAX_AGE_SECONDS",
     default=7 * 24 * 3600,
 )
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

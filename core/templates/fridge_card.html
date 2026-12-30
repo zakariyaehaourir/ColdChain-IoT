@@ -1,95 +1,120 @@
-{% load humanize %}
+<article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
+    <header class="mb-4 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+            <h3 class="truncate text-lg font-semibold text-slate-900">{{ card.fridge.name }}</h3>
+            <p class="text-xs text-slate-500">{{ card.fridge.location|default:"Emplacement non défini" }}</p>
+        </div>
+        <div class="flex shrink-0 flex-col items-end gap-2">
+            <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold
+                {% if card.status_tone == 'emerald' %}border-emerald-200 bg-emerald-50 text-emerald-900
+                {% elif card.status_tone == 'red' %}border-red-200 bg-red-50 text-red-800
+                {% elif card.status_tone == 'amber' %}border-amber-200 bg-amber-50 text-amber-900
+                {% else %}border-slate-200 bg-slate-100 text-slate-600{% endif %}">
+                {{ card.status_label }}
+            </span>
+            {% if actor and actor.is_staff %}
+            <a href="{% url 'admin:core_fridge_change' card.fridge.pk %}"
+               class="text-xs text-sky-600 hover:underline" target="_blank" rel="noopener">Admin</a>
+            {% endif %}
+        </div>
+    </header>
 
-<div class="rounded-xl border border-slate-200 bg-white shadow-sm hover:shadow-md transition-shadow">
-    <div class="p-4 flex justify-between items-start">
-        <div>
-            <h3 class="font-medium text-slate-900">{{ fridge.name }}</h3>
-            <p class="text-xs text-slate-500">{{ fridge.location|default:"Non défini" }}</p>
-        </div>
-        {% if actor.is_staff %}
-        <div class="ml-2">
-            <a href="{% url 'admin:core_fridge_change' fridge.pk %}" class="text-xs text-sky-600 hover:underline" target="_blank">Admin</a>
-        </div>
-        {% endif %}
+    <div class="grid gap-4 sm:grid-cols-2">
+        <section class="rounded-xl border p-4
+            {% if card.temperature_tone == 'emerald' %}border-emerald-200 bg-emerald-50
+            {% elif card.temperature_tone == 'red' %}border-red-200 bg-red-50
+            {% else %}border-slate-200 bg-slate-50{% endif %}"
+            aria-label="Température {{ card.fridge.name }}">
+            <div class="mb-3 flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-600">Température</span>
+                <span class="sensor-value__icon sensor-value__icon--temperature" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 14.76V5a3 3 0 0 0-6 0v9.76a5 5 0 1 0 6 0Z"></path>
+                        <path d="M11 11v7"></path>
+                    </svg>
+                </span>
+            </div>
+            <p class="text-3xl font-bold tracking-tight
+                {% if card.temperature_tone == 'red' %}text-red-700
+                {% elif card.temperature_tone == 'emerald' %}text-slate-900
+                {% else %}text-slate-400{% endif %}">
+                {% if card.temperature is not None %}{{ card.temperature|floatformat:1 }}<span class="ml-1 text-sm font-medium text-slate-500">°C</span>{% else %}—{% endif %}
+            </p>
+            <p class="mt-1 text-xs text-slate-600">{{ card.temperature_label }}</p>
+            <p class="mt-3 border-t border-slate-200/70 pt-2 text-xs text-slate-500">
+                Dernière synchro
+                {% if card.sync_at %}
+                    <time datetime="{{ card.sync_at|date:'c' }}" title="{{ card.sync_at|date:'d/m/Y H:i:s' }}" data-sync-age>Il y a {{ card.sync_age }}</time>
+                {% else %}
+                    jamais
+                {% endif %}
+            </p>
+        </section>
+
+        <section class="rounded-xl border border-slate-200 bg-slate-50 p-4"
+            aria-label="Humidité {{ card.fridge.name }}">
+            <div class="mb-3 flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-slate-600">Humidité</span>
+                <span class="sensor-value__icon sensor-value__icon--humidity" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3.5S5.5 11 5.5 15.5a6.5 6.5 0 0 0 13 0C18.5 11 12 3.5 12 3.5Z"></path>
+                        <path d="M9 16a3 3 0 0 0 3 3"></path>
+                    </svg>
+                </span>
+            </div>
+            <p class="text-3xl font-bold tracking-tight {% if card.humidity is not None %}text-slate-900{% else %}text-slate-400{% endif %}">
+                {% if card.humidity is not None %}{{ card.humidity|floatformat:1 }}<span class="ml-1 text-sm font-medium text-slate-500">%</span>{% else %}—{% endif %}
+            </p>
+            <p class="mt-1 text-xs text-slate-600">{{ card.humidity_label }}</p>
+            <p class="mt-3 border-t border-slate-200/70 pt-2 text-xs text-slate-500">
+                Dernière synchro
+                {% if card.sync_at %}
+                    <time datetime="{{ card.sync_at|date:'c' }}" title="{{ card.sync_at|date:'d/m/Y H:i:s' }}" data-sync-age>Il y a {{ card.sync_age }}</time>
+                {% else %}
+                    jamais
+                {% endif %}
+            </p>
+        </section>
     </div>
 
-    <div class="p-4 border-y border-amber-200">
-        <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-slate-700">Température</span>
-            <span class="text-2xl font-bold {% if fridge.last_measurement and fridge.last_measurement.temperature >= fridge.temp_min and fridge.last_measurement.temperature <= fridge.temp_max %}text-slate-900{% elif fridge.last_measurement %}text-red-600{% else %}text-slate-400{% endif %}">
-                {% if fridge.last_measurement and fridge.last_measurement.temperature is not None %}{{ fridge.last_measurement.temperature }}°C{% else %}—{% endif %}
-            </span>
+    {% if card.active_incident %}
+    <div class="mt-4 rounded-xl border border-red-200 bg-red-50 p-4">
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-semibold text-red-800">Incident actif</span>
+            <span class="text-xs text-red-700">depuis {{ card.active_incident.started_at|timesince }}</span>
         </div>
-        <p class="text-xs {% if fridge.last_measurement %}text-slate-500{% else %}text-slate-400{% endif %}">
-            {% if fridge.last_measurement and fridge.last_measurement.temperature is not None %}
-                {% if fridge.last_measurement.temperature >= fridge.temp_min and fridge.last_measurement.temperature <= fridge.temp_max %}
-                    Dans la plage {{ fridge.temp_min }}–{{ fridge.temp_max }} °C
-                {% else %}
-                    Hors plage
-                {% endif %}
+        <p class="mt-1 text-xs text-red-700">
+            {{ card.active_incident.get_type_display }}
+            · N{{ card.active_incident.current_level }}
+            {% if card.active_incident.current_level == 2 %} (N1+N2){% elif card.active_incident.current_level == 3 %} (N1+N2+N3){% endif %}
+        </p>
+        <p class="mt-1 text-xs {% if card.active_incident.acked_at %}text-emerald-700{% else %}text-amber-700{% endif %}">
+            {% if card.active_incident.acked_at %}
+                Pris en charge par {{ card.active_incident.acked_by.get_full_name|default:card.active_incident.acked_by.username }}
             {% else %}
-                Aucune mesure
+                Non encore acquitté
             {% endif %}
         </p>
-    </div>
-
-    <div class="p-4 border-y border-slate-200">
-        <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-slate-700">Humidité</span>
-            <span class="text-2xl font-bold text-slate-900">
-                {% if fridge.last_measurement and fridge.last_measurement.humidity is not None %}{{ fridge.last_measurement.humidity }}%{% else %}—{% endif %}
-            </span>
-        </div>
-        <p class="text-xs text-slate-500">
-            {% if fridge.last_measurement and fridge.last_measurement.humidity is not None %}Mesurée{% else %}Non disponible{% endif %}
+        {% if card.active_incident.type == "temp" %}
+        <p class="mt-2 text-xs {% if card.excursion_expired %}font-semibold text-red-700{% else %}text-amber-800{% endif %}">
+            {% if card.excursion_expired %}
+                Seuil critique de {{ card.fridge.max_excursion_h|floatformat:0 }} h atteint — réactifs compromis
+            {% elif card.excursion_remaining %}
+                Temps restant avant {{ card.fridge.max_excursion_h|floatformat:0 }} h : {{ card.excursion_remaining }}
+            {% endif %}
         </p>
-    </div>
-
-    <div class="p-4 border-y border-amber-200 bg-amber-50">
-        <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-slate-700">Dernière synchro</span>
-            <span class="text-sm">
-                {% if fridge.last_measurement %}il y a {{ fridge.last_measurement.received_at|naturaltime }}{% else %}Jamais mesurée{% endif %}
-            </span>
-        </div>
-    </div>
-
-    {% if fridge.active_incident %}
-    <div class="p-4 border-y border-red-200 bg-red-50">
-        <div class="flex items-center justify-between">
-            <span class="text-sm font-medium text-slate-700">Incident</span>
-            <span class="text-xs text-red-600">Actif depuis {{ fridge.active_incident.started_at|timesince }}</span>
-        </div>
-        <p class="text-xs text-red-600">Type : {{ fridge.active_incident.get_type_display }}</p>
-        {% if fridge.active_incident.acked_at %}
-            <p class="text-xs text-amber-700">Acquitté par {{ fridge.active_incident.acked_by.get_full_name|default:fridge.active_incident.acked_by.username }}</p>
-        {% else %}
-            <p class="text-xs text-amber-600">Non encore acquitté</p>
         {% endif %}
-        <p class="text-xs text-amber-600">
-            Niveau d'escalade : N{{ fridge.active_incident.current_level }}{% if fridge.active_incident.current_level == 2 %} (N1+N2){% elif fridge.active_incident.current_level == 3 %} (N1+N2+N3){% endif %}
-        </p>
-        <p class="mt-1 text-xs">
-            <a href="{% url 'incident-detail' fridge.active_incident.pk %}" class="text-sky-600 hover:underline">Voir l'incident</a>
-        </p>
-        {% if fridge.active_incident.type == "temp" %}
-        <p class="mt-1 text-xs text-sky-700">Excursion TEMP : {{ fridge.active_incident.started_at|timesince }} hors plage</p>
-        {% if fridge.active_incident.alerted_10h_at %}
-            <p class="text-xs text-red-600">Seuil 10 h atteint — réactifs compromis</p>
-        {% elif fridge.active_incident.alerted_8h_at %}
-            <p class="text-xs text-amber-600">Seuil 8 h atteint</p>
-        {% elif fridge.active_incident.alerted_5h_at %}
-            <p class="text-xs text-amber-600">Seuil 5 h atteint</p>
-        {% endif %}
-        {% endif %}
+        <a href="{% url 'incident-detail' card.active_incident.pk %}"
+           class="mt-2 inline-block text-xs font-medium text-sky-700 hover:underline">Voir l'incident</a>
     </div>
     {% else %}
-    <div class="p-4 border-y border-amber-200 bg-amber-50">
-        <p class="text-sm text-slate-700">Aucun incident actif</p>
-    </div>
+    <p class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-900">
+        Aucun incident actif
+    </p>
     {% endif %}
 
-    <div class="p-4">
-        <a href="{% url 'fridge-detail' fridge.pk %}" class="text-sm text-sky-600 hover:underline">Détail et graphiques</a>
-    </div>
-</div>
+    <footer class="mt-4 flex justify-end">
+        <a href="{% url 'fridge-detail' card.fridge.pk %}"
+           class="text-sm font-medium text-sky-600 hover:underline">Détail et graphiques</a>
+    </footer>
+</article>

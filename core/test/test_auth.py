@@ -79,9 +79,10 @@ class AdminAuthenticationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    def test_no_operator_login_or_logout_routes(self):
-        self.assertEqual(self.client.get("/login/").status_code, 404)
-        self.assertEqual(self.client.post("/logout/").status_code, 404)
+    def test_operator_login_and_logout_routes(self):
+        self.assertEqual(self.client.get("/login/").status_code, 200)
+        self.assertEqual(self.client.get("/logout/").status_code, 302)
+        self.assertEqual(self.client.get("/logout/")["Location"], "/login/")
 
     def test_admin_session_can_open_operator_pages(self):
         self.client.force_login(self.admin)
@@ -149,12 +150,12 @@ class OperatorAccessLinkTests(TestCase):
         )
 
     def test_anonymous_cannot_access_app_or_history(self):
-        # Anonymous visitors are redirected to the direct operator picker
-        # at "/" (no account/password for operators), never shown data.
+        # Anonymous visitors are redirected to the login page created for
+        # accounts managed in /admin/, never shown data.
         for path in ("/app/", "/history/"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 302)
-            self.assertEqual(response["Location"], f"/?next={path}")
+            self.assertEqual(response["Location"], f"/login/?next={path}")
 
         # After opening a valid operator access link, pages are accessible
         self.client.get(OperatorAccessService().build_path(self.user))
@@ -321,7 +322,7 @@ class OperatorAccessLinkTests(TestCase):
         incident.refresh_from_db()
         self.assertIsNone(incident.acked_at)
 
-    def test_anonymous_html_ack_redirects_to_operator_picker(self):
+    def test_anonymous_html_ack_redirects_to_login(self):
         fridge = Fridge.objects.create(name="Frigo A")
         incident = Incident.objects.create(
             fridge=fridge,
@@ -331,7 +332,7 @@ class OperatorAccessLinkTests(TestCase):
         response = self.client.post(f"/incidents/{incident.pk}/ack/")
 
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response["Location"].startswith("/?next="))
+        self.assertTrue(response["Location"].startswith("/login/?next="))
         incident.refresh_from_db()
         self.assertIsNone(incident.acked_at)
 
